@@ -14,6 +14,7 @@
   },
   "profile": {
     "backgroundVideo": "",
+    "backgroundPoster": "assets/img/background/zhai-teaser.jpg",
     "name": "Umar Razzaq",
     "role": "Unreal Engine Developer",
     "titles": [

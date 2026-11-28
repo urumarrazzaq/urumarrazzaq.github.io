@@ -389,10 +389,38 @@
   });
 
   const hero = $('.hero');
-  const heroVideo = $('#hero-youtube'), videoToggle = $('#hero-video-toggle');
+  const heroVideo = $('#hero-youtube'), videoToggle = $('#hero-video-toggle'), audioToggle = $('#hero-audio-toggle');
+  const readHeroMuted = () => {
+    try { return localStorage.getItem('portfolio-hero-muted') !== 'false'; } catch { return true; }
+  };
+  const writeHeroMuted = muted => {
+    try { localStorage.setItem('portfolio-hero-muted', String(muted)); } catch {}
+  };
+  let heroMuted = readHeroMuted();
+  const syncAudioButton = (hidden = false) => {
+    if (!audioToggle) return;
+    const label = heroMuted ? 'Unmute background audio' : 'Mute background audio';
+    audioToggle.setAttribute('aria-label', label);
+    audioToggle.title = label;
+    audioToggle.setAttribute('aria-pressed', String(!heroMuted));
+    audioToggle.classList.toggle('is-unmuted', !heroMuted);
+    audioToggle.innerHTML = heroMuted
+      ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="m22 9-6 6M16 9l6 6"/></svg>'
+      : '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>';
+    audioToggle.hidden = hidden;
+  };
+  const onIdleAfterLoad = callback => {
+    const schedule = () => {
+      if ('requestIdleCallback' in window) requestIdleCallback(callback, {timeout: 450});
+      else setTimeout(callback, 140);
+    };
+    if (document.readyState === 'complete') schedule();
+    else addEventListener('load', schedule, {once: true});
+  };
+
   if (heroVideo && videoToggle) {
-    let player, ready = false, loading = false, visible = false, userPaused = false, userRequested = false, failed = false, revealTimer;
-    const wanted = () => visible && !document.hidden && !motion.matches && !userPaused && (!navigator.connection?.saveData || userRequested);
+    let player, ready = false, loading = false, visible = false, loadSettled = false, userPaused = false, userRequested = false, failed = false, revealTimer;
+    const wanted = () => visible && (loadSettled || userRequested) && !document.hidden && !motion.matches && !userPaused && (!navigator.connection?.saveData || userRequested);
     const label = () => {
       const playing = ready && player.getPlayerState() === 1;
       const action = playing ? 'Pause background' : 'Play background';
@@ -400,6 +428,7 @@
       videoToggle.title = action;
       videoToggle.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">' + (playing ? '<path d="M6 4h4v16H6zm8 0h4v16h-4z"/>' : '<path d="m8 4 12 8-12 8z"/>') + '</svg>';
       videoToggle.hidden = motion.matches || failed;
+      syncAudioButton(motion.matches || failed);
     };
     function hidePlayer() { clearTimeout(revealTimer); hero.classList.remove('background-playing'); }
     function syncPlayerVisibility() {
@@ -421,19 +450,31 @@
             iframe.tabIndex = -1;
             iframe.setAttribute('title', 'Background trailer');
             iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
-            player.mute();
+            if (heroMuted || !userRequested) { heroMuted = true; player.mute(); } else player.unMute?.();
             updateVideo();
           },
           onStateChange: () => { if (!wanted() && player.getPlayerState() === 1) player.pauseVideo(); syncPlayerVisibility(); label(); },
           onError: fail,
-          onAutoplayBlocked: () => { hidePlayer(); label(); }
+          onAutoplayBlocked: () => {
+            if (!heroMuted) {
+              heroMuted = true;
+              writeHeroMuted(true);
+              player.mute();
+              player.playVideo();
+            } else hidePlayer();
+            label();
+          }
         }
       });
     }
     function updateVideo() {
       label();
       if (!wanted()) hidePlayer();
-      if (ready) { player.mute(); if (wanted()) player.playVideo(); else player.pauseVideo(); return; }
+      if (ready) {
+        if (heroMuted) player.mute(); else player.unMute?.();
+        if (wanted()) player.playVideo(); else player.pauseVideo();
+        return;
+      }
       if (!wanted() || loading || failed) return;
       loading = true;
       if (window.YT?.Player) { createPlayer(); return; }
@@ -445,7 +486,15 @@
       document.head.append(script);
     }
     videoToggle.addEventListener('click', () => { userRequested = true; userPaused = ready && player.getPlayerState() === 1; updateVideo(); });
-    new IntersectionObserver(entries => { visible = entries[0].isIntersecting; updateVideo(); }, {threshold: .08}).observe(hero);
+    audioToggle?.addEventListener('click', () => {
+      userRequested = true;
+      heroMuted = !heroMuted;
+      writeHeroMuted(heroMuted);
+      if (!heroMuted) userPaused = false;
+      updateVideo();
+    });
+    new IntersectionObserver(entries => { visible = entries[0].isIntersecting; updateVideo(); }, {threshold: 0.12}).observe(hero);
+    onIdleAfterLoad(() => { loadSettled = true; updateVideo(); });
     document.addEventListener('visibilitychange', updateVideo);
     motion.addEventListener('change', updateVideo);
     label();
@@ -453,7 +502,7 @@
 
   const localBackground = $('#hero-local-video');
   if (localBackground && videoToggle) {
-    let inView = false, pausedByUser = false, requested = false;
+    let inView = false, loadSettled = false, pausedByUser = false, requested = false, sourceAttached = false;
     const labelLocal = () => {
       const playing = !localBackground.paused;
       const label = playing ? 'Pause reel' : 'Play reel';
@@ -461,22 +510,57 @@
       videoToggle.title = label;
       videoToggle.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">' + (playing ? '<path d="M6 4h4v16H6zm8 0h4v16h-4z"/>' : '<path d="m8 4 12 8-12 8z"/>') + '</svg>';
       videoToggle.hidden = motion.matches;
+      syncAudioButton(motion.matches);
     };
     const updateLocal = () => {
-      if (!inView || document.hidden || motion.matches || pausedByUser || (navigator.connection?.saveData && !requested)) {
-        localBackground.pause();
+      const readyToPlay = inView && (loadSettled || requested) && !document.hidden && !motion.matches && !pausedByUser && (!navigator.connection?.saveData || requested);
+      if (!readyToPlay) {
+        if (!localBackground.paused) localBackground.pause();
         hero?.classList.remove('background-playing');
         labelLocal();
         return;
       }
-      if (!localBackground.getAttribute('src')) localBackground.src = localBackground.dataset.src;
-      localBackground.muted = true;
-      localBackground.play().then(() => hero?.classList.add('background-playing')).catch(labelLocal);
+      if (!sourceAttached && !localBackground.getAttribute('src') && localBackground.dataset.src) {
+        localBackground.preload = 'metadata';
+        localBackground.src = localBackground.dataset.src;
+        sourceAttached = true;
+      }
+      localBackground.muted = heroMuted;
+      localBackground.play().then(() => {
+        hero?.classList.add('background-playing');
+        labelLocal();
+      }).catch(() => {
+        if (!localBackground.muted) {
+          heroMuted = true;
+          localBackground.muted = true;
+          writeHeroMuted(true);
+          localBackground.play().then(() => {
+            hero?.classList.add('background-playing');
+            labelLocal();
+          }).catch(labelLocal);
+        } else labelLocal();
+      });
     };
     videoToggle.addEventListener('click', () => { requested = true; pausedByUser = !localBackground.paused; updateLocal(); });
+    audioToggle?.addEventListener('click', () => {
+      requested = true;
+      heroMuted = !heroMuted;
+      writeHeroMuted(heroMuted);
+      localBackground.muted = heroMuted;
+      if (!heroMuted && localBackground.paused) pausedByUser = false;
+      if (localBackground.paused) updateLocal();
+      else labelLocal();
+    });
     localBackground.addEventListener('play', () => { hero?.classList.add('background-playing'); labelLocal(); });
     localBackground.addEventListener('pause', () => { hero?.classList.remove('background-playing'); labelLocal(); });
-    new IntersectionObserver(entries => { inView = entries[0].isIntersecting; updateLocal(); }, {threshold: .08}).observe(hero);
+    localBackground.addEventListener('volumechange', () => {
+      if (sourceAttached && localBackground.muted !== heroMuted) {
+        heroMuted = localBackground.muted;
+        labelLocal();
+      }
+    });
+    new IntersectionObserver(entries => { inView = entries[0].isIntersecting; updateLocal(); }, {threshold: 0.12}).observe(hero);
+    onIdleAfterLoad(() => { loadSettled = true; updateLocal(); });
     motion.addEventListener('change', updateLocal);
     document.addEventListener('visibilitychange', updateLocal);
     labelLocal();
@@ -485,12 +569,70 @@
   const reel = $('#reel-viewport');
   if (reel) {
     const controls = $('.reel-controls'), previous = $('#reel-prev'), next = $('#reel-next');
-    let reelVisible = false, reelHovered = false, manualUntil = 0;
+    const indicator = document.createElement('div');
+    indicator.className = 'reel-indicator';
+    indicator.setAttribute('role', 'group');
+    indicator.setAttribute('aria-label', 'Gameplay reel scroll position');
+    indicator.hidden = true;
+    reel.after(indicator);
+
+    let reelVisible = false, reelHovered = false, manualUntil = 0, snapStops = [], dotButtons = [];
     const maxScroll = () => Math.max(0, reel.scrollWidth - reel.clientWidth);
+    const computeStops = () => {
+      const max = maxScroll();
+      if (max < 2) return [];
+      const clips = [...reel.querySelectorAll('.reel-clip')];
+      const stops = [];
+      for (const clip of clips) {
+        const target = Math.min(clip.offsetLeft, max);
+        if (!stops.length || target - stops.at(-1) > 8) stops.push(target);
+        if (target >= max - 4) break;
+      }
+      if (stops.length && max - stops.at(-1) > 8) stops.push(max);
+      return stops;
+    };
+    const syncDots = () => {
+      const max = maxScroll();
+      const nextStops = computeStops();
+      const changed = nextStops.length !== snapStops.length || nextStops.some((v, i) => Math.abs(v - snapStops[i]) > 2);
+      snapStops = nextStops;
+      indicator.hidden = snapStops.length < 2;
+      if (indicator.hidden) return;
+      if (changed) {
+        indicator.replaceChildren();
+        dotButtons = snapStops.map((target, idx) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'reel-dot';
+          btn.setAttribute('aria-label', `Jump to gameplay reel position ${idx + 1} of ${snapStops.length}`);
+          btn.addEventListener('click', () => {
+            manualUntil = Date.now() + 12000;
+            reel.scrollTo({left: target, behavior: motion.matches ? 'instant' : 'smooth'});
+          });
+          indicator.append(btn);
+          return btn;
+        });
+      }
+      let activeIdx = 0;
+      if (reel.scrollLeft >= max - 3) activeIdx = snapStops.length - 1;
+      else {
+        let bestDist = Infinity;
+        snapStops.forEach((pos, idx) => {
+          const dist = Math.abs(reel.scrollLeft - pos);
+          if (dist < bestDist) { bestDist = dist; activeIdx = idx; }
+        });
+      }
+      dotButtons.forEach((btn, idx) => {
+        const active = idx === activeIdx;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      });
+    };
     function updateReel() {
       controls.hidden = maxScroll() < 2;
       previous.disabled = reel.scrollLeft < 3;
       next.disabled = reel.scrollLeft >= maxScroll() - 3;
+      syncDots();
     }
     function reelStep(direction) {
       const clip = reel.querySelector('.reel-clip');

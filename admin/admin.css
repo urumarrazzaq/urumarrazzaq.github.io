@@ -7,3 +7,4 @@
 .section-switch input{width:20px;height:20px;accent-color:#e0b780}
 .section-switch span{font-size:15px;font-weight:600}
 .section-switch small{margin-left:auto;color:#b9b9c3}
+.hero-poster-preview{max-width:360px;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px;border:1px solid #e0b78050;margin-bottom:12px;display:block;background:#101016}

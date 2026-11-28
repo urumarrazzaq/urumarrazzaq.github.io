@@ -55,7 +55,7 @@ test('local dashboard protects content, rejects unsafe requests, and saves stati
  const initial=JSON.parse(await fs.readFile(path.join(projectRoot,'assets/data/content.json'),'utf8'));
  // Use a small fixture; never alter the real portfolio, password or uploads.
  initial.projects=initial.projects.slice(0,2);
- const filePaths=[initial.profile.image,initial.profile.resume,...(initial.fabListings||[]).map(p=>p.image).filter(Boolean),...initial.projects.map(p=>p.image)];
+ const filePaths=[initial.profile.image,initial.profile.resume,...(initial.profile.backgroundPoster?[initial.profile.backgroundPoster]:[]),...(initial.fabListings||[]).map(p=>p.image).filter(Boolean),...initial.projects.map(p=>p.image)];
  for(const file of filePaths){await fs.mkdir(path.dirname(path.join(fixture,file)),{recursive:true});await fs.copyFile(path.join(projectRoot,file),path.join(fixture,file));}
  await fs.writeFile(path.join(fixture,'assets/data/content.json'),JSON.stringify(initial,null,2)+'\n');
  const server=createPortfolioServer({root:fixture});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -82,10 +82,11 @@ test('local dashboard protects content, rejects unsafe requests, and saves stati
  assert.equal((await request('/api/upload',{method:'POST',data:{data:Buffer.from('<svg onload="alert(1)"></svg>').toString('base64')}})).status,400);
  const portrait=await fs.readFile(path.join(projectRoot,initial.profile.image));
  const upload=await request('/api/upload',{method:'POST',data:{data:portrait.toString('base64')}});assert.equal(upload.status,201);const uploaded=await upload.json();assert.match(uploaded.path,/^assets\/uploads\/[a-f0-9-]+\.(png|webp)$/);assert.equal(path.extname(uploaded.path),path.extname(initial.profile.image));
- loaded.content.projects[0].description='Updated project description for verification.';loaded.content.profile.image=uploaded.path;
+ const posterUpload=await request('/api/upload',{method:'POST',data:{data:(await fs.readFile(path.join(projectRoot,'assets/img/background/black-hole.jpg'))).toString('base64')}});assert.equal(posterUpload.status,201);const uploadedPoster=await posterUpload.json();assert.match(uploadedPoster.path,/^assets\/uploads\/[a-f0-9-]+\.jpg$/);
+ loaded.content.projects[0].description='Updated project description for verification.';loaded.content.profile.image=uploaded.path;loaded.content.profile.backgroundPoster=uploadedPoster.path;
  const save=await request('/api/content',{method:'PUT',data:loaded});assert.equal(save.status,200,JSON.stringify(await save.clone().json()));
- const saved=JSON.parse(await fs.readFile(path.join(fixture,'assets/data/content.json'),'utf8'));assert.equal(saved.projects[0].description,'Updated project description for verification.');
- assert.match(await fs.readFile(path.join(fixture,'index.html'),'utf8'),/Updated project description for verification/);
+ const saved=JSON.parse(await fs.readFile(path.join(fixture,'assets/data/content.json'),'utf8'));assert.equal(saved.projects[0].description,'Updated project description for verification.');assert.equal(saved.profile.backgroundPoster,uploadedPoster.path);
+ const renderedIndex=await fs.readFile(path.join(fixture,'index.html'),'utf8');assert.match(renderedIndex,/Updated project description for verification/);assert.ok(renderedIndex.includes(`poster="${uploadedPoster.path}"`));assert.ok(renderedIndex.includes(`<div class="hero-ambient" aria-hidden="true"><img src="${uploadedPoster.path}"`));
  assert.ok((await fs.readdir(path.join(fixture,'.local/backups'))).length);
  assert.equal((await request('/api/logout',{method:'POST',data:{}})).status,200);
  assert.equal((await request('/api/content')).status,401);
@@ -97,7 +98,7 @@ test('local dashboard protects content, rejects unsafe requests, and saves stati
 test('content schema rejects executable paths, duplicate IDs, and unsupported filters',async()=>{
  const content=JSON.parse(await fs.readFile(path.join(projectRoot,'assets/data/content.json'),'utf8'));
  assert.equal(validateContent(content).projects.length,content.projects.length);
- for(const mutate of [c=>c.profile.image='assets/img/../../.local/admin-auth.json',c=>c.projects[1].id=c.projects[0].id,c=>c.projects[0].filter='invented',c=>c.profile.imagePosition=101,c=>c.projects[0].description='',c=>c.projects[0].video='javascript:alert(1)']){const c=structuredClone(content);mutate(c);assert.throws(()=>validateContent(c));}
+ for(const mutate of [c=>c.profile.image='assets/img/../../.local/admin-auth.json',c=>c.profile.backgroundPoster='assets/uploads/evil.svg',c=>c.projects[1].id=c.projects[0].id,c=>c.projects[0].filter='invented',c=>c.profile.imagePosition=101,c=>c.projects[0].description='',c=>c.projects[0].video='javascript:alert(1)']){const c=structuredClone(content);mutate(c);assert.throws(()=>validateContent(c));}
 });
 
 test('both layouts are generated and hidden sections disappear from each',async()=>{
