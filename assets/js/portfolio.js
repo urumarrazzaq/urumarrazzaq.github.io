@@ -264,7 +264,25 @@
     }
   }
 
-  let projects = [], filter = 'all', limit = batchSize;
+  let projects = [], filter = 'all', sortMode = 'featured', limit = batchSize;
+  const featuredRank = p => p.badge === 'featured' ? 0 : p.studyFocus ? 1 : p.badge === 'new' ? 2 : 3;
+  const projectDateKey = p => p.videoPublishedAt || (p.badge === 'new' ? '9999-12-31' : '');
+  const sortProjects = list => {
+    const order = new Map(projects.map((p, idx) => [p.id, idx]));
+    return [...list].sort((a, b) => {
+      if (sortMode === 'name') {
+        const cmp = a.title.localeCompare(b.title, undefined, {sensitivity: 'base'});
+        if (cmp !== 0) return cmp;
+      } else if (sortMode === 'newest') {
+        const cmp = projectDateKey(b).localeCompare(projectDateKey(a));
+        if (cmp !== 0) return cmp;
+      } else {
+        const cmp = featuredRank(a) - featuredRank(b);
+        if (cmp !== 0) return cmp;
+      }
+      return (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0);
+    });
+  };
   const safeURL = value => {
     if (typeof value !== 'string') return '';
     if (/^(assets\/(img|uploads)\/|resume\/)[\w ./()-]+$/.test(value)) return value;
@@ -713,7 +731,7 @@
     const term = $('#project-search').value.trim().toLowerCase();
     const spotlight = $('.project-spotlight');
     if (spotlight) spotlight.hidden = !!term || filter !== 'all';
-    const matches = projects.filter(p => (filter === 'all' || splitFilter(p).includes(filter)) && `${p.title} ${p.category} ${p.description || ''}`.toLowerCase().includes(term));
+    const matches = sortProjects(projects.filter(p => (filter === 'all' || splitFilter(p).includes(filter)) && `${p.title} ${p.category} ${p.description || ''}`.toLowerCase().includes(term)));
     const visible = matches.slice(0, limit);
     const grid = $('#project-grid');
     const nodes = visible.map(p => {
@@ -969,6 +987,49 @@
     updateProgress();
   })();
 
+  (function initDescriptionProgress() {
+    const bar = $('.description-progress');
+    const copy = $('.project-page-copy');
+    if (!bar || !copy || !window.ScrollProgress?.computeDescriptionProgress) return;
+    const fill = bar.querySelector('.description-progress-fill');
+    const pct = bar.querySelector('.description-progress-pct');
+    let frame = 0;
+
+    bar.hidden = false;
+
+    const update = () => {
+      frame = 0;
+      const rect = copy.getBoundingClientRect();
+      const copyTop = rect.top + scrollY;
+      const ratio = window.ScrollProgress.computeDescriptionProgress(
+        copyTop,
+        rect.height,
+        scrollY,
+        innerHeight,
+        document.documentElement.scrollHeight
+      );
+      const percent = Math.round(ratio * 100);
+      if (fill) fill.style.transform = `scaleX(${ratio.toFixed(4)})`;
+      if (pct) pct.textContent = `${percent}%`;
+      bar.setAttribute('aria-valuenow', String(percent));
+      bar.setAttribute('aria-valuetext', `${percent}% read`);
+      bar.classList.toggle('is-complete', percent >= 100);
+    };
+
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+
+    addEventListener('scroll', schedule, {passive: true});
+    addEventListener('resize', schedule, {passive: true});
+    if (window.ResizeObserver) {
+      const ro = new ResizeObserver(schedule);
+      ro.observe(copy);
+      ro.observe(document.body);
+    }
+    update();
+  })();
+
   (function initThemeToggle() {
     const toggle = $('#theme-toggle');
     const root = document.documentElement;
@@ -1000,6 +1061,12 @@
     document.querySelectorAll('[data-filter]').forEach(el => el.setAttribute('aria-pressed', String(el === b)));
     render();
   }));
+
+  $('#project-sort')?.addEventListener('change', e => {
+    sortMode = e.target.value;
+    limit = batchSize;
+    render();
+  });
 
   let searchTimer;
   $('#project-search')?.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { limit = batchSize; render(); }, 140); });

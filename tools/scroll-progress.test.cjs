@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { computeSectionProgress } = require('../assets/js/scroll-progress.js');
+const { computeSectionProgress, computeDescriptionProgress } = require('../assets/js/scroll-progress.js');
 
 const sampleSections = [
   { id: 'home', label: 'Home', top: 0, height: 1000 },
@@ -40,4 +40,19 @@ test('computeSectionProgress reaches 100% across all sections at bottom of page'
   for (const s of state.sections) {
     assert.equal(s.progress, 1);
   }
+});
+
+test('computeDescriptionProgress tracks 0% before description, monotonic progress through it, and 100% at end', () => {
+  assert.equal(computeDescriptionProgress(980, 960, 0, 900, 2500), 0);
+  const mid = computeDescriptionProgress(980, 960, 875, 900, 2500);
+  assert.ok(mid > 0.45 && mid < 0.55);
+  assert.equal(computeDescriptionProgress(980, 960, 1480, 900, 2500), 1);
+  assert.equal(computeDescriptionProgress(980, 960, 1600, 900, 2500), 1);
+});
+
+test('computeDescriptionProgress handles short descriptions on mobile viewports cleanly', () => {
+  assert.equal(computeDescriptionProgress(480, 240, 0, 844, 1550), 0);
+  const partial = computeDescriptionProgress(480, 240, 140, 844, 1550);
+  assert.ok(partial > 0 && partial < 1);
+  assert.equal(computeDescriptionProgress(480, 240, 706, 844, 1550), 1);
 });

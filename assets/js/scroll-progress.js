@@ -105,5 +105,25 @@
     };
   }
 
-  return { computeSectionProgress, DARK_SECTIONS };
+  function computeDescriptionProgress(copyTop, copyHeight, scrollY, viewportHeight, scrollHeight) {
+    const vh = Math.max(1, viewportHeight || 0);
+    const docH = Math.max(vh, scrollHeight || 0);
+    const maxScroll = Math.max(0, docH - vh);
+    const y = Math.min(maxScroll, Math.max(0, scrollY || 0));
+    const height = Math.max(1, copyHeight || 0);
+    const copyBottom = (copyTop || 0) + height;
+
+    if (maxScroll === 0 || y >= maxScroll - 1) return 1;
+
+    const startRaw = Math.max(0, Math.round((copyTop || 0) - vh * 0.78));
+    const endRaw = Math.round(copyBottom - vh * 0.52);
+    const end = Math.min(maxScroll, Math.max(startRaw + 1, endRaw));
+    const start = Math.min(startRaw, end - 1);
+
+    if (y <= start) return 0;
+    if (y >= end) return 1;
+    return clamp01((y - start) / (end - start));
+  }
+
+  return { computeSectionProgress, computeDescriptionProgress, DARK_SECTIONS };
 }));

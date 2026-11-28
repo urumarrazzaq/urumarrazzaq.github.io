@@ -1806,6 +1806,56 @@ body.restored-page .headline-line {
 .filter-buttons button:hover { color: var(--ink); background: var(--surface-alt); }
 .filter-buttons button[aria-pressed="true"] { background: var(--nav-active-bg); color: var(--nav-active-ink); font-weight: 600; }
 
+.toolbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sort-box {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.sort-box::after {
+  content: '';
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border-right: 1.8px solid var(--muted);
+  border-bottom: 1.8px solid var(--muted);
+  transform: translateY(-65%) rotate(45deg);
+  pointer-events: none;
+}
+
+.sort-box select {
+  min-height: 44px;
+  padding: 9px 36px 9px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  appearance: none;
+  cursor: pointer;
+  transition: border-color 0.18s var(--ease), box-shadow 0.18s var(--ease);
+}
+
+.sort-box select:hover,
+.search-box input:hover {
+  border-color: var(--muted);
+}
+
+.sort-box select:focus {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px rgba(201, 50, 24, 0.12);
+}
+
 .search-box input {
   width: 240px;
   max-width: 100%;
@@ -2423,6 +2473,74 @@ dialog::backdrop {
 .related-projects strong { display: block; font-size: 15px; line-height: 1.4; }
 .related-projects a > span:last-child { margin-left: auto; color: var(--accent-light); }
 
+.description-progress {
+  position: fixed;
+  left: 50%;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(296px, calc(100vw - 32px));
+  padding: 6px 12px;
+  background: var(--topbar-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px var(--card-shadow);
+  pointer-events: none;
+  transition: border-color 0.2s var(--ease);
+}
+
+.description-progress.is-complete {
+  border-color: var(--accent-btn-bg);
+}
+
+.description-progress-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.description-progress-track {
+  position: relative;
+  flex: 1 1 auto;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.description-progress-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--accent-btn-bg);
+  transform-origin: left center;
+  transform: scaleX(0);
+  will-change: transform;
+}
+
+.description-progress-pct {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  min-width: 3.4ch;
+  text-align: right;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+body:has(.project-page) .footer {
+  padding-bottom: 68px;
+}
+
 /* Responsive Breakpoints */
 @media (max-width: 1200px) {
   .brand-copy small { display: none; }
@@ -2479,7 +2597,7 @@ dialog::backdrop {
   .about-stat + .about-stat { border-left: 0; border-top: 1px solid var(--obsidian-border); }
   .section-heading { flex-direction: column; align-items: flex-start; gap: 12px; }
   .section-top > span { display: none; }
-  .search-box, .search-box input { width: 100%; }
+  .toolbar-controls, .sort-box, .sort-box select, .search-box, .search-box input { width: 100%; }
   .reel-actions > span { display: none; }
   .reel-clip { flex-basis: 85%; height: 112px; }
   .project-directory ul { columns: 1; }
