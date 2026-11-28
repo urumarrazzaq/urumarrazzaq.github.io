@@ -2,52 +2,226 @@
   'use strict';
   const $ = s => document.querySelector(s);
   const escape = (s = '') => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const logo=$('.monogram');
-  if(logo){
-    logo.classList.add('animated-logo');logo.setAttribute('role','img');logo.setAttribute('aria-label','UR.');
-    logo.innerHTML='<span class="logo-letter logo-u" aria-hidden="true">U</span><span class="logo-letter logo-r" aria-hidden="true">R</span><span class="logo-dot" aria-hidden="true">.</span>';
-  }
-  document.addEventListener('visibilitychange',()=>document.body.classList.toggle('page-inactive',document.hidden));
+
+  document.addEventListener('visibilitychange', () => document.body.classList.toggle('page-inactive', document.hidden));
+
   const batchSize = 9;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  const testimonialCards=[...document.querySelectorAll('#testimonial-grid .testimonial')];
-  const testimonialsMore=$('#testimonials-load-more');
-  if(testimonialsMore){
-    let shown=Math.min(4,testimonialCards.length);
-    function updateTestimonials(){
-      testimonialCards.forEach((card,index)=>{card.hidden=index>=shown;});
-      testimonialsMore.hidden=shown>=testimonialCards.length;
-      $('#testimonials-count').textContent='Showing '+shown+' of '+testimonialCards.length+' testimonials';
+  const finePointer = matchMedia('(hover: hover) and (pointer: fine)');
+
+  // Trigger hero kinetic entrance cleanly
+  requestAnimationFrame(() => document.documentElement.classList.add('is-ready'));
+
+  (function initPortraitEntrance() {
+    const portrait = $('.portrait-frame');
+    const gsap = window.gsap;
+    if (!portrait || !gsap || motion.matches || portrait.dataset.gsapEntered === 'true') return;
+    const reloading = performance.getEntriesByType('navigation')[0]?.type === 'reload';
+    if (reloading && portrait.getBoundingClientRect().bottom <= 0) return;
+
+    portrait.dataset.gsapEntered = 'true';
+    portrait.classList.add('is-gsap-entering');
+
+    const tween = gsap.fromTo(
+      portrait,
+      { y: 22, opacity: 0 },
+      {
+        y: 0,
+        opacity: 1,
+        duration: 0.9,
+        delay: 0.12,
+        ease: 'power3.out',
+        clearProps: 'transform,opacity',
+        onComplete: () => portrait.classList.remove('is-gsap-entering')
+      }
+    );
+
+    motion.addEventListener('change', () => {
+      if (motion.matches) {
+        tween.kill();
+        gsap.set(portrait, { clearProps: 'transform,opacity' });
+        portrait.classList.remove('is-gsap-entering');
+      }
+    });
+  })();
+
+  // Scroll progress tracking is initialized once section elements are resolved below.
+
+  // Interactive 3D wireframe terrain mesh inside hero
+  const terrainCanvas = $('.hero-terrain');
+  if (terrainCanvas) {
+    const ctx = terrainCanvas.getContext('2d');
+    const heroSection = $('.hero');
+    let width = 0, height = 0, dpr = 1, animId = 0, inView = true;
+    let time = 0, pointerX = 0.68, pointerY = 0.42, targetX = 0.68, targetY = 0.42;
+
+    const resize = () => {
+      if (!heroSection) return;
+      const rect = heroSection.getBoundingClientRect();
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = Math.max(320, Math.floor(rect.width));
+      height = Math.max(360, Math.floor(rect.height));
+      terrainCanvas.width = width * dpr;
+      terrainCanvas.height = height * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (motion.matches) drawFrame(0);
+    };
+
+    const drawFrame = t => {
+      ctx.clearRect(0, 0, width, height);
+      const cols = 32, rows = 18;
+      const horizonY = height * (width < 640 ? 0.42 : 0.34);
+      const depthSpan = height * (width < 640 ? 0.62 : 0.78);
+      pointerX += (targetX - pointerX) * 0.08;
+      pointerY += (targetY - pointerY) * 0.08;
+
+      const camShiftX = (pointerX - 0.5) * 90;
+      const camShiftY = (pointerY - 0.5) * 28;
+      const spreadWidth = Math.max(width * 1.45, 760);
+      const points = [];
+
+      for (let r = 0; r < rows; r++) {
+        const v = r / (rows - 1);
+        const perspective = 0.46 + Math.pow(v, 1.35) * 1.38;
+        const rowY = horizonY + camShiftY * (1 - v * 0.4) + Math.pow(v, 1.25) * depthSpan;
+        const row = [];
+        for (let c = 0; c < cols; c++) {
+          const u = c / (cols - 1) - 0.5;
+          const x = width * 0.5 + u * spreadWidth * perspective - camShiftX * perspective * 0.55;
+          const wave1 = Math.sin(u * 6.5 + t * 0.9 + r * 0.42) * 18;
+          const wave2 = Math.cos(u * 11 - t * 0.65 + r * 0.65) * 9;
+          const distCursor = Math.hypot(x / width - pointerX, rowY / height - pointerY);
+          const cursorLift = Math.max(0, 1 - distCursor * 3.1) * 34;
+          const y = rowY - (wave1 + wave2 + cursorLift) * (0.35 + v * 0.65);
+          row.push({x, y, dist: distCursor, crest: wave1 + wave2 + cursorLift});
+        }
+        points.push(row);
+      }
+
+      // Draw wireframe ribs
+      for (let r = 0; r < rows; r++) {
+        const v = r / (rows - 1);
+        ctx.beginPath();
+        for (let c = 0; c < cols; c++) {
+          const pt = points[r][c];
+          if (c === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        }
+        ctx.strokeStyle = `rgba(246, 244, 238, ${(0.04 + v * 0.11).toFixed(3)})`;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+
+      // Draw longitudinal lines + glowing vermilion peaks near pointer
+      for (let c = 0; c < cols; c++) {
+        ctx.beginPath();
+        for (let r = 0; r < rows; r++) {
+          const pt = points[r][c];
+          if (r === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        }
+        ctx.strokeStyle = 'rgba(246, 244, 238, 0.05)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+
+      for (let r = 1; r < rows; r += 2) {
+        for (let c = 1; c < cols; c += 2) {
+          const pt = points[r][c];
+          const hot = Math.max(0, 1 - pt.dist * 3.6);
+          if (hot > 0.05 || pt.crest > 18) {
+            const alpha = Math.min(0.85, hot * 0.85 + (pt.crest > 18 ? 0.16 : 0));
+            ctx.fillStyle = `rgba(255, 90, 38, ${alpha.toFixed(3)})`;
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, hot > 0.2 ? 2.1 : 1.3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+    };
+
+    const loop = () => {
+      animId = 0;
+      if (motion.matches || document.hidden || !inView) return;
+      time += 0.018;
+      drawFrame(time);
+      animId = requestAnimationFrame(loop);
+    };
+
+    const syncLoop = () => {
+      if (!motion.matches && !document.hidden && inView && !animId) animId = requestAnimationFrame(loop);
+      else if ((motion.matches || document.hidden || !inView) && animId) {
+        cancelAnimationFrame(animId);
+        animId = 0;
+      }
+      if (motion.matches) drawFrame(0);
+    };
+
+    heroSection?.addEventListener('pointermove', e => {
+      if (motion.matches || e.pointerType === 'touch') return;
+      const rect = heroSection.getBoundingClientRect();
+      targetX = (e.clientX - rect.left) / rect.width;
+      targetY = (e.clientY - rect.top) / rect.height;
+    }, {passive: true});
+
+    new ResizeObserver(resize).observe(heroSection);
+    new IntersectionObserver(entries => { inView = entries[0].isIntersecting; syncLoop(); }, {threshold: 0.02}).observe(heroSection);
+    document.addEventListener('visibilitychange', syncLoop);
+    motion.addEventListener('change', syncLoop);
+    resize();
+    syncLoop();
+  }
+
+  // Tactile 3D pointer tilt & specular light follow on interactive cards
+  function bindTiltCards() {
+    if (!finePointer.matches || motion.matches) return;
+    document.addEventListener('pointermove', e => {
+      if (motion.matches || !finePointer.matches || e.pointerType === 'touch') return;
+      const card = e.target.closest('.portrait-frame, .project-card, .service-card, .fab-card, .hire-card');
+      if (!card) return;
+      const rect = card.getBoundingClientRect();
+      const px = (e.clientX - rect.left) / rect.width;
+      const py = (e.clientY - rect.top) / rect.height;
+      const rx = (0.5 - py) * 5.5;
+      const ry = (px - 0.5) * 6.5;
+      card.style.setProperty('--rx', `${rx.toFixed(2)}deg`);
+      card.style.setProperty('--ry', `${ry.toFixed(2)}deg`);
+      card.style.setProperty('--mx', `${(px * 100).toFixed(1)}%`);
+      card.style.setProperty('--my', `${(py * 100).toFixed(1)}%`);
+      card.classList.add('tilting');
+    }, {passive: true});
+
+    document.addEventListener('pointerout', e => {
+      const card = e.target.closest('.portrait-frame, .project-card, .service-card, .fab-card, .hire-card');
+      if (card && (!e.relatedTarget || !card.contains(e.relatedTarget))) {
+        card.classList.remove('tilting');
+        card.style.removeProperty('--rx');
+        card.style.removeProperty('--ry');
+      }
+    }, {passive: true});
+  }
+  bindTiltCards();
+
+  const testimonialCards = [...document.querySelectorAll('#testimonial-grid .testimonial')];
+  const testimonialsMore = $('#testimonials-load-more');
+  if (testimonialsMore) {
+    let shown = Math.min(4, testimonialCards.length);
+    function updateTestimonials() {
+      testimonialCards.forEach((card, index) => { card.hidden = index >= shown; });
+      testimonialsMore.hidden = shown >= testimonialCards.length;
+      $('#testimonials-count').textContent = 'Showing ' + shown + ' of ' + testimonialCards.length + ' testimonials';
     }
     updateTestimonials();
-    testimonialsMore.addEventListener('click',()=>{
-      const previous=shown;shown=Math.min(shown+4,testimonialCards.length);updateTestimonials();
-      testimonialCards.slice(previous,shown).forEach((card,index)=>registerReveal(card,index));
-      // Keep keyboard focus at the beginning of the newly revealed batch.
-      const first=testimonialCards[previous];if(first){first.tabIndex=-1;first.focus({preventScroll:true});}
+    testimonialsMore.addEventListener('click', () => {
+      const previous = shown;
+      shown = Math.min(shown + 4, testimonialCards.length);
+      updateTestimonials();
+      testimonialCards.slice(previous, shown).forEach((card, index) => registerReveal(card, index));
+      const first = testimonialCards[previous];
+      if (first) { first.tabIndex = -1; first.focus({preventScroll: true}); }
     });
   }
-  const finePointer = matchMedia('(hover: hover) and (pointer: fine)');
-  const reticle = document.createElement('div');
-  reticle.className = 'cursor-reticle';reticle.setAttribute('aria-hidden','true');document.body.append(reticle);
-  let cursorFrame=0,cursorX=0,cursorY=0,targetX=0,targetY=0;
-  function stopCursor(){cancelAnimationFrame(cursorFrame);cursorFrame=0;reticle.classList.remove('visible');}
-  function drawCursor(){
-    cursorX+=(targetX-cursorX)*.35;cursorY+=(targetY-cursorY)*.35;
-    reticle.style.transform=`translate3d(${cursorX}px,${cursorY}px,0)`;
-    if(Math.abs(targetX-cursorX)+Math.abs(targetY-cursorY)>.2)cursorFrame=requestAnimationFrame(drawCursor);else cursorFrame=0;
-  }
-  document.addEventListener('pointermove',event=>{
-    if(!finePointer.matches||motion.matches||event.pointerType==='touch'||event.target.closest('input,textarea,select,dialog')){stopCursor();return;}
-    targetX=event.clientX;targetY=event.clientY;
-    if(!reticle.classList.contains('visible')){cursorX=targetX;cursorY=targetY;}
-    reticle.classList.add('visible');reticle.classList.toggle('interactive',!!event.target.closest('a,button,[role="button"]'));
-    if(!cursorFrame)cursorFrame=requestAnimationFrame(drawCursor);
-  },{passive:true});
-  document.addEventListener('pointerdown',()=>{if(reticle.classList.contains('visible'))reticle.animate([{opacity:.8},{opacity:.2},{opacity:.8}],{duration:240});},{passive:true});
-  document.addEventListener('pointerout',event=>{if(!event.relatedTarget)stopCursor();});
-  addEventListener('blur',stopCursor);motion.addEventListener('change',stopCursor);finePointer.addEventListener('change',stopCursor);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCursor();});
+
   let navigationTarget = '';
   const typewriter = $('.typewriter');
   if (typewriter) {
@@ -89,6 +263,7 @@
       }, {threshold: .05}).observe($('.hero'));
     }
   }
+
   let projects = [], filter = 'all', limit = batchSize;
   const safeURL = value => {
     if (typeof value !== 'string') return '';
@@ -97,60 +272,86 @@
   };
   const splitFilter = p => p.filter.split(/\s+/).map(x => x.replace(/^filter-/, ''));
   const discipline = p => ['simulation','tools','archviz','ai','uiux'].find(key => splitFilter(p).includes(key)) || 'gameplay';
+
+  function projectBadge(badge) {
+    if (badge === 'featured') return '<span class="project-badge project-badge--featured">Featured</span>';
+    if (badge === 'new') return '<span class="project-badge project-badge--new">New</span>';
+    return '';
+  }
+
   function card(p) {
-    return `<article class="project-card" data-discipline="${discipline(p)}" data-id="${escape(p.id)}"><button class="project-image" data-project="${escape(p.id)}"${p.video?' data-play="true"':''} aria-label="${p.video?'Watch':'Explore'} ${escape(p.title)} inside the website"><img src="${escape(safeURL(p.image))}" alt="${escape(p.title)} — project thumbnail" loading="lazy" width="640" height="360">${p.video?'<span class="play-badge" aria-hidden="true">▶</span><span class="play-label">WATCH SHOWCASE</span>':'<span class="play-label">PROJECT DETAILS</span>'}</button><div class="project-copy"><p class="eyebrow">${escape(p.category)}</p><h3><button data-project="${escape(p.id)}">${escape(p.title)}</button></h3><p>${escape(p.description || 'Project footage and a closer look at the experience.')}</p><a class="text-link" href="work-${escape(p.id)}.html" data-project="${escape(p.id)}">Project details <span>&#8599;</span></a></div></article>`;
+    return `<article class="project-card" data-discipline="${discipline(p)}" data-id="${escape(p.id)}"${p.badge ? ` data-badge="${escape(p.badge)}"` : ''}><button class="project-image" data-project="${escape(p.id)}"${p.video?' data-play="true"':''} aria-label="${p.video?'Watch':'Explore'} ${escape(p.title)}">${projectBadge(p.badge)}<img src="${escape(safeURL(p.image))}" alt="${escape(p.title)} thumbnail" loading="lazy" width="640" height="360" referrerpolicy="no-referrer">${p.video?'<span class="play-badge" aria-hidden="true">&#9654;</span><span class="play-label">Watch reel</span>':'<span class="play-label">View details</span>'}</button><div class="project-copy"><p class="eyebrow">${escape(p.category)}</p><h3><button data-project="${escape(p.id)}">${escape(p.title)}</button></h3><p>${escape(p.description || 'Project footage and a closer look at the experience.')}</p><a class="text-link" href="work-${escape(p.id)}.html" data-project="${escape(p.id)}">Project details <span aria-hidden="true">&#8599;</span></a></div></article>`;
   }
-  // Each part of the portfolio has its own entrance, while content stays visible if motion is off.
-  function revealFrames(target) {
-    if (target.classList.contains('portrait-frame')) return [{opacity: .5, transform: 'perspective(900px) rotateY(9deg) scale(.94)'}, {opacity: 1, transform: 'perspective(900px) rotateY(0) scale(1)'}];
-    if (target.classList.contains('project-card')) {
-      const entry = {simulation:'translateY(14px)',tools:'translateX(-16px)',archviz:'scale(.97)',ai:'translateX(16px)',uiux:'translateY(10px)',gameplay:'translateY(18px)'}[target.dataset.discipline] || 'translateY(14px)';
-      return [{opacity: .4, transform: entry}, {opacity: 1, transform: 'none'}];
-    }
-    if (target.classList.contains('service-card')) return [{opacity: .6, transform: 'translateY(8px)'}, {opacity: 1, transform: 'translateY(0)'}];
-    if (target.classList.contains('about-layout') || target.classList.contains('expertise-item')) return [{opacity: .35, transform: 'translateX(28px)'}, {opacity: 1, transform: 'translateX(0)'}];
-    if (target.classList.contains('about-stat') || target.classList.contains('about-fact')) return [{opacity: .4, transform: 'scale(.9) translateY(12px)'}, {opacity: 1, transform: 'scale(1) translateY(0)'}];
-    if (target.classList.contains('testimonial')) return [{opacity: .4, transform: 'translateX(-30px)'}, {opacity: 1, transform: 'translateX(0)'}];
-    if (target.classList.contains('hire-card')) return [{opacity: .3, transform: 'perspective(700px) rotateY(-7deg) translateY(24px)'}, {opacity: 1, transform: 'perspective(700px) rotateY(0) translateY(0)'}];
-    if (target.classList.contains('fab-card')) return [{opacity: .35, transform: 'scale(.92)'}, {opacity: 1, transform: 'scale(1)'}];
-    if (target.closest('.contact-section')) return [{opacity: .4, transform: 'scale(.94)'}, {opacity: 1, transform: 'scale(1)'}];
-    return [{opacity: .35, transform: 'translateY(20px)'}, {opacity: 1, transform: 'translateY(0)'}];
-  }
+
   const reloading = performance.getEntriesByType('navigation')[0]?.type === 'reload';
-  document.body.classList.toggle('restored-page',reloading);
+  document.body.classList.toggle('restored-page', reloading);
   const entranceAnimations = new Set();
-  function registerReveal(el,index=0){
-    if(el.hidden||el.dataset.observed)return;
-    el.dataset.observed='true';
-    // Restored scroll positions must not make already-visible content jump on reload.
-    const rect=el.getBoundingClientRect();
-    if(reloading&&rect.bottom>0&&rect.top<innerHeight)return;
-    el.dataset.revealDelay=String(index%3*65);
-    reveals.observe(el);
+
+  function revealElement(el) {
+    el.classList.add('is-revealed');
+    const delay = Number(el.dataset.revealDelay || 0);
+    setTimeout(() => el.style.removeProperty('--reveal-delay'), delay + 720);
   }
-  function playEntrance(target){
-    // Animate card contents so hover and entrance never compete for the card transform.
-    const parts=target.matches('.project-card')?[target.querySelector('.project-copy')]:
-      target.matches('.fab-card')?[target.querySelector('.fab-art'),target.querySelector('.fab-copy')]:
-      target.matches('.hire-card')?[...target.children]:[target];
-    parts.filter(Boolean).forEach((part,index)=>{
-      const animation=part.animate(revealFrames(target),{duration:target.matches('.project-card,.service-card')?420:600,delay:Number(target.dataset.revealDelay||0)+Math.min(index,3)*45,easing:'cubic-bezier(.2,.7,.2,1)',fill:'backwards'});
-      entranceAnimations.add(animation);
-      animation.finished.catch(()=>{}).finally(()=>entranceAnimations.delete(animation));
-    });
-  }
+
   const reveals = new IntersectionObserver(entries => {
     for (const {target, isIntersecting} of entries) {
       if (!isIntersecting) continue;
       if (navigationTarget && target.closest('main>section')?.id !== navigationTarget) continue;
       reveals.unobserve(target);
-      if (!motion.matches) playEntrance(target);
+      revealElement(target);
       if (!motion.matches && target.classList.contains('expertise-item')) {
         const bar = target.querySelector('.expertise-meter>span');
-        if (bar) bar.animate([{width: '0%'}, {width: bar.style.width}], {duration: 1000, delay: 300, easing: 'cubic-bezier(.16,1,.3,1)'});
+        if (bar) bar.animate([{transform: 'scaleX(0)'}, {transform: 'scaleX(1)'}], {duration: 950, delay: 180, easing: 'cubic-bezier(0.16, 1, 0.3, 1)'});
       }
     }
-  }, {threshold: .18, rootMargin:'0px 0px -24px 0px'});
+  }, {threshold: .04, rootMargin: '0px 0px 40px 0px'});
+
+  const sectionObserver = new IntersectionObserver(entries => {
+    for (const {target, isIntersecting} of entries) {
+      if (!isIntersecting) continue;
+      if (navigationTarget && target.id !== navigationTarget) continue;
+      sectionObserver.unobserve(target);
+      revealElement(target);
+    }
+  }, {threshold: .02, rootMargin: '0px 0px -32px 0px'});
+
+  function registerReveal(el, index = 0) {
+    if (el.hidden || el.dataset.observed) return;
+    el.dataset.observed = 'true';
+    if (motion.matches) {
+      el.classList.add('is-revealed');
+      return;
+    }
+    const rect = el.getBoundingClientRect();
+    if (reloading && rect.bottom > 0 && rect.top < innerHeight) {
+      el.classList.add('is-revealed');
+      return;
+    }
+    const delay = (index % 3) * 80;
+    el.dataset.revealDelay = String(delay);
+    el.style.setProperty('--reveal-delay', `${delay}ms`);
+    el.classList.add('scroll-reveal');
+    reveals.observe(el);
+  }
+
+  function registerSectionReveals() {
+    document.querySelectorAll('main>section:not(:first-child):not(#home)').forEach(section => {
+      if (section.dataset.sectionObserved) return;
+      section.dataset.sectionObserved = 'true';
+      if (motion.matches) {
+        section.classList.add('is-revealed');
+        return;
+      }
+      const rect = section.getBoundingClientRect();
+      if ((reloading && rect.top < innerHeight) || rect.bottom <= 0) {
+        section.classList.add('is-revealed');
+        return;
+      }
+      section.classList.add('scroll-reveal');
+      sectionObserver.observe(section);
+    });
+  }
+
   const countObserver = new IntersectionObserver(entries => {
     for (const {target, isIntersecting} of entries) {
       if (!isIntersecting) continue;
@@ -159,7 +360,7 @@
       if (motion.matches) continue;
       const match = target.textContent.trim().match(/^(\d+)(.*)$/);
       if (!match) continue;
-      const total = Number(match[1]), suffix = match[2], duration = 1100;
+      const total = Number(match[1]), suffix = match[2], duration = 950;
       let start;
       function count(frame) {
         if (motion.matches) { target.textContent = match[1] + suffix; return; }
@@ -170,104 +371,117 @@
       }
       requestAnimationFrame(count);
     }
-  }, {threshold: .65});
-  document.querySelectorAll('.about-stat strong').forEach(el => {const rect=el.getBoundingClientRect();if(!(reloading&&rect.bottom>0&&rect.top<innerHeight))countObserver.observe(el);});
-  function observeCards() { document.querySelectorAll('.project-card:not([data-observed])').forEach(registerReveal); }
-  // Do not animate section wrappers and their children together.
-  document.querySelectorAll('.portrait-frame,.hero-reel,.about-stat,.about-fact,.expertise-item,.testimonial,.service-card,.fab-card,.hire-card,.contact-section .actions').forEach(registerReveal);
-  motion.addEventListener('change', () => { if (motion.matches) entranceAnimations.forEach(a => a.cancel()); });
-  // Small decorative layers use compositor-only motion and run only near the viewport.
-  const ambientSections=[...document.querySelectorAll('main>.section:not(.hero):not(.hire-section)')];
-  const visibleAmbients=new Set();
-  let effectsPaused=false;
-  try{effectsPaused=sessionStorage.getItem('effects-paused')==='true';}catch{}
-  const effectsToggle=document.createElement('button');
-  effectsToggle.className='effects-toggle';effectsToggle.type='button';document.body.append(effectsToggle);
-  function updateAmbient(){
-    document.body.classList.toggle('effects-paused',effectsPaused);
-    effectsToggle.textContent=effectsPaused?'Resume effects':'Pause effects';
-    effectsToggle.setAttribute('aria-pressed',String(effectsPaused));effectsToggle.hidden=motion.matches;
-    ambientSections.forEach(section=>section.classList.toggle('ambient-active',visibleAmbients.has(section)&&!effectsPaused&&!document.hidden&&!motion.matches));
-  }
-  effectsToggle.addEventListener('click',()=>{effectsPaused=!effectsPaused;try{sessionStorage.setItem('effects-paused',String(effectsPaused));}catch{}updateAmbient();});
-  const ambientObserver=new IntersectionObserver(entries=>{for(const entry of entries){if(entry.isIntersecting)visibleAmbients.add(entry.target);else visibleAmbients.delete(entry.target);}updateAmbient();},{threshold:0});
-  ambientSections.forEach(section=>{
-    section.classList.add('ambient-section');
-    const layer=document.createElement('div');layer.className='ambient-layer';layer.setAttribute('aria-hidden','true');
-    layer.innerHTML='<i class="ambient-glow"></i><i class="ambient-line"></i><i class="ambient-dots"></i>';
-    section.append(layer);ambientObserver.observe(section);
+  }, {threshold: .15});
+
+  document.querySelectorAll('.about-stat strong').forEach(el => {
+    const rect = el.getBoundingClientRect();
+    if (!(reloading && rect.bottom > 0 && rect.top < innerHeight)) countObserver.observe(el);
   });
-  document.addEventListener('visibilitychange',updateAmbient);motion.addEventListener('change',updateAmbient);updateAmbient();
-  const hireSection=$('.hire-section');
-  if(hireSection){
-    let hireVisible=false;
-    const updateRings=()=>hireSection.classList.toggle('rings-active',hireVisible&&!document.hidden&&!motion.matches);
-    new IntersectionObserver(entries=>{hireVisible=entries[0].isIntersecting;updateRings();},{threshold:.08}).observe(hireSection);
-    document.addEventListener('visibilitychange',updateRings);motion.addEventListener('change',updateRings);
-  }
+
+  function observeCards() { document.querySelectorAll('.project-card:not([data-observed])').forEach(registerReveal); }
+  registerSectionReveals();
+  document.querySelectorAll('.about-fact,.expertise-item,.testimonial,.service-card,.fab-card,.hire-card,.skill-item').forEach(registerReveal);
+  motion.addEventListener('change', () => {
+    if (motion.matches) {
+      entranceAnimations.forEach(a => a.cancel());
+      document.querySelectorAll('.scroll-reveal:not(.is-revealed)').forEach(revealElement);
+    }
+  });
+
   const hero = $('.hero');
-  const heroVideo=$('#hero-youtube'),videoToggle=$('#hero-video-toggle');
-  if(heroVideo&&videoToggle){
-    let player,ready=false,loading=false,visible=false,userPaused=false,userRequested=false,failed=false,revealTimer;
-    const wanted=()=>visible&&!document.hidden&&!motion.matches&&!userPaused&&(!navigator.connection?.saveData||userRequested);
-    const label=()=>{const playing=ready&&player.getPlayerState()===1;const action=playing?'Pause background':'Play background';videoToggle.setAttribute('aria-label',action);videoToggle.title=action;videoToggle.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">'+(playing?'<path d="M6 4h4v16H6zm8 0h4v16h-4z"/>':'<path d="m8 4 12 8-12 8z"/>')+'</svg>';videoToggle.hidden=motion.matches||failed;};
-    function hidePlayer(){clearTimeout(revealTimer);hero.classList.remove('background-playing');}
-    function syncPlayerVisibility(){
+  const heroVideo = $('#hero-youtube'), videoToggle = $('#hero-video-toggle');
+  if (heroVideo && videoToggle) {
+    let player, ready = false, loading = false, visible = false, userPaused = false, userRequested = false, failed = false, revealTimer;
+    const wanted = () => visible && !document.hidden && !motion.matches && !userPaused && (!navigator.connection?.saveData || userRequested);
+    const label = () => {
+      const playing = ready && player.getPlayerState() === 1;
+      const action = playing ? 'Pause background' : 'Play background';
+      videoToggle.setAttribute('aria-label', action);
+      videoToggle.title = action;
+      videoToggle.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">' + (playing ? '<path d="M6 4h4v16H6zm8 0h4v16h-4z"/>' : '<path d="m8 4 12 8-12 8z"/>') + '</svg>';
+      videoToggle.hidden = motion.matches || failed;
+    };
+    function hidePlayer() { clearTimeout(revealTimer); hero.classList.remove('background-playing'); }
+    function syncPlayerVisibility() {
       hidePlayer();
-      if(ready&&wanted()&&player.getPlayerState()===1){
-        // Wait for YouTube's transient startup overlay to clear before revealing the footage.
-        revealTimer=setTimeout(()=>{if(ready&&wanted()&&player.getPlayerState()===1)hero.classList.add('background-playing');},3000);
+      if (ready && wanted() && player.getPlayerState() === 1) {
+        revealTimer = setTimeout(() => { if (ready && wanted() && player.getPlayerState() === 1) hero.classList.add('background-playing'); }, 3000);
       }
     }
-    const fail=()=>{hidePlayer();failed=true;ready=false;player?.destroy();label();};
-    function createPlayer(){
-      if(player||failed)return;
-      player=new YT.Player('hero-youtube',{host:'https://www.youtube-nocookie.com',width:'100%',height:'100%',videoId:heroVideo.dataset.videoId,
-        playerVars:{autoplay:0,controls:0,playsinline:1,loop:1,playlist:heroVideo.dataset.videoId,rel:0,disablekb:1,origin:location.origin},
-        events:{onReady:()=>{ready=true;const iframe=player.getIframe();iframe.tabIndex=-1;iframe.setAttribute('title','Background trailer');iframe.setAttribute('referrerpolicy','strict-origin-when-cross-origin');player.mute();updateVideo();},
-          onStateChange:()=>{if(!wanted()&&player.getPlayerState()===1)player.pauseVideo();syncPlayerVisibility();label();},onError:fail,onAutoplayBlocked:()=>{hidePlayer();label();}}});
+    const fail = () => { hidePlayer(); failed = true; ready = false; player?.destroy(); label(); };
+    function createPlayer() {
+      if (player || failed) return;
+      player = new YT.Player('hero-youtube', {
+        host: 'https://www.youtube-nocookie.com', width: '100%', height: '100%', videoId: heroVideo.dataset.videoId,
+        playerVars: {autoplay: 0, controls: 0, playsinline: 1, loop: 1, playlist: heroVideo.dataset.videoId, rel: 0, disablekb: 1, origin: location.origin},
+        events: {
+          onReady: () => {
+            ready = true;
+            const iframe = player.getIframe();
+            iframe.tabIndex = -1;
+            iframe.setAttribute('title', 'Background trailer');
+            iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+            player.mute();
+            updateVideo();
+          },
+          onStateChange: () => { if (!wanted() && player.getPlayerState() === 1) player.pauseVideo(); syncPlayerVisibility(); label(); },
+          onError: fail,
+          onAutoplayBlocked: () => { hidePlayer(); label(); }
+        }
+      });
     }
-    function updateVideo(){
+    function updateVideo() {
       label();
-      if(!wanted())hidePlayer();
-      if(ready){player.mute();if(wanted())player.playVideo();else player.pauseVideo();return;}
-      if(!wanted()||loading||failed)return;
-      loading=true;
-      if(window.YT?.Player){createPlayer();return;}
-      const previous=window.onYouTubeIframeAPIReady;
-      window.onYouTubeIframeAPIReady=()=>{previous?.();createPlayer();};
-      const script=document.createElement('script');script.src='https://www.youtube.com/iframe_api';script.onerror=fail;document.head.append(script);
+      if (!wanted()) hidePlayer();
+      if (ready) { player.mute(); if (wanted()) player.playVideo(); else player.pauseVideo(); return; }
+      if (!wanted() || loading || failed) return;
+      loading = true;
+      if (window.YT?.Player) { createPlayer(); return; }
+      const previous = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => { previous?.(); createPlayer(); };
+      const script = document.createElement('script');
+      script.src = 'https://www.youtube.com/iframe_api';
+      script.onerror = fail;
+      document.head.append(script);
     }
-    videoToggle.addEventListener('click',()=>{userRequested=true;userPaused=ready&&player.getPlayerState()===1;updateVideo();});
-    new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;updateVideo();},{threshold:.08}).observe(hero);
-    document.addEventListener('visibilitychange',updateVideo);motion.addEventListener('change',updateVideo);label();
+    videoToggle.addEventListener('click', () => { userRequested = true; userPaused = ready && player.getPlayerState() === 1; updateVideo(); });
+    new IntersectionObserver(entries => { visible = entries[0].isIntersecting; updateVideo(); }, {threshold: .08}).observe(hero);
+    document.addEventListener('visibilitychange', updateVideo);
+    motion.addEventListener('change', updateVideo);
+    label();
   }
-  const localBackground=$('#hero-local-video');
-  if(localBackground&&videoToggle){
-    let inView=false,pausedByUser=false,requested=false;
-    const labelLocal=()=>{const playing=!localBackground.paused;const label=playing?'Pause background':'Play background';videoToggle.setAttribute('aria-label',label);videoToggle.title=label;videoToggle.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">'+(playing?'<path d="M6 4h4v16H6zm8 0h4v16h-4z"/>':'<path d="m8 4 12 8-12 8z"/>')+'</svg>';videoToggle.hidden=motion.matches;};
-    const updateLocal=()=>{if(!inView||document.hidden||motion.matches||pausedByUser||(navigator.connection?.saveData&&!requested)){localBackground.pause();labelLocal();return;}if(!localBackground.getAttribute('src'))localBackground.src=localBackground.dataset.src;localBackground.muted=true;localBackground.play().catch(labelLocal);};
-    videoToggle.addEventListener('click',()=>{requested=true;pausedByUser=!localBackground.paused;updateLocal();});
-    localBackground.addEventListener('play',labelLocal);localBackground.addEventListener('pause',labelLocal);
-    new IntersectionObserver(entries=>{inView=entries[0].isIntersecting;updateLocal();},{threshold:.08}).observe(hero);
-    motion.addEventListener('change',updateLocal);document.addEventListener('visibilitychange',updateLocal);labelLocal();
+
+  const localBackground = $('#hero-local-video');
+  if (localBackground && videoToggle) {
+    let inView = false, pausedByUser = false, requested = false;
+    const labelLocal = () => {
+      const playing = !localBackground.paused;
+      const label = playing ? 'Pause reel' : 'Play reel';
+      videoToggle.setAttribute('aria-label', label);
+      videoToggle.title = label;
+      videoToggle.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">' + (playing ? '<path d="M6 4h4v16H6zm8 0h4v16h-4z"/>' : '<path d="m8 4 12 8-12 8z"/>') + '</svg>';
+      videoToggle.hidden = motion.matches;
+    };
+    const updateLocal = () => {
+      if (!inView || document.hidden || motion.matches || pausedByUser || (navigator.connection?.saveData && !requested)) {
+        localBackground.pause();
+        hero?.classList.remove('background-playing');
+        labelLocal();
+        return;
+      }
+      if (!localBackground.getAttribute('src')) localBackground.src = localBackground.dataset.src;
+      localBackground.muted = true;
+      localBackground.play().then(() => hero?.classList.add('background-playing')).catch(labelLocal);
+    };
+    videoToggle.addEventListener('click', () => { requested = true; pausedByUser = !localBackground.paused; updateLocal(); });
+    localBackground.addEventListener('play', () => { hero?.classList.add('background-playing'); labelLocal(); });
+    localBackground.addEventListener('pause', () => { hero?.classList.remove('background-playing'); labelLocal(); });
+    new IntersectionObserver(entries => { inView = entries[0].isIntersecting; updateLocal(); }, {threshold: .08}).observe(hero);
+    motion.addEventListener('change', updateLocal);
+    document.addEventListener('visibilitychange', updateLocal);
+    labelLocal();
   }
-  let pointerFrame = 0;
-  hero?.addEventListener('pointermove', event => {
-    if (motion.matches || event.pointerType === 'touch' || pointerFrame) return;
-    const rect = hero.getBoundingClientRect();
-    const x = Math.round((event.clientX - rect.left) / rect.width * 100);
-    const y = Math.round((event.clientY - rect.top) / rect.height * 100);
-    pointerFrame = requestAnimationFrame(() => {
-      hero.style.setProperty('--pointer-x', `${x}%`);
-      hero.style.setProperty('--pointer-y', `${y}%`);
-      pointerFrame = 0;
-    });
-  });
-  hero?.addEventListener('pointerleave', () => {
-    hero.style.removeProperty('--pointer-x');
-    hero.style.removeProperty('--pointer-y');
-  });
+
   const reel = $('#reel-viewport');
   if (reel) {
     const controls = $('.reel-controls'), previous = $('#reel-prev'), next = $('#reel-next');
@@ -299,59 +513,113 @@
     }, 5200);
     updateReel();
   }
-  function initSpotlight(){
-    const toolbar=$('.portfolio-toolbar');if(!toolbar)return;
-    const candidates=['gameplay','tools','ai','simulation'].map(tag=>projects.find(p=>p.video&&splitFilter(p).includes(tag))).filter(Boolean);
-    const curated=projects.filter(p=>p.studyFocus).slice(0,4);
-    const featured=curated.length?curated:[...new Map(candidates.map(p=>[p.id,p])).values()];if(!featured.length)return;
-    const stage=document.createElement('div');stage.className='project-spotlight';stage.setAttribute('aria-label','Featured project spotlight');
-    stage.innerHTML='<div class="spotlight-top"><span class="eyebrow">THE SHOWCASE</span><span class="spotlight-index"></span></div><div class="spotlight-stage"><button class="spotlight-art" type="button"><img width="960" height="540" loading="lazy" alt=""><span class="spotlight-play" aria-hidden="true">&#9654;</span><span class="spotlight-caption">WATCH THE WORK</span></button><div class="spotlight-copy"><p class="eyebrow spotlight-category"></p><h3></h3><p class="spotlight-description"></p><div class="spotlight-tech"></div><a class="text-link">Explore project <span aria-hidden="true">&#8599;</span></a></div></div><div class="spotlight-selector" role="group" aria-label="Choose a featured project"></div>';
-    const selector=stage.querySelector('.spotlight-selector');
-    selector.style.setProperty('--featured-count',featured.length);
-    stage.querySelector('.spotlight-top .eyebrow').textContent=curated.length?'SELECTED CASE STUDIES':'THE SHOWCASE';
-    featured.forEach((p,index)=>{const button=document.createElement('button');button.type='button';button.innerHTML='<span class="spotlight-number">0'+(index+1)+'</span><span>'+escape(p.title)+'</span>';button.addEventListener('click',()=>select(index,true));selector.append(button);});
-    function select(index,animate=false){
-      const p=featured[index],art=stage.querySelector('.spotlight-art'),img=art.querySelector('img'),link=stage.querySelector('.text-link');
-      art.dataset.project=p.id;art.dataset.play='true';art.setAttribute('aria-label','Watch '+p.title);
-      img.src=safeURL(p.image);img.alt=p.title+' project preview';
-      stage.querySelector('.spotlight-index').textContent='0'+(index+1)+' / 0'+featured.length;
-      stage.querySelector('.spotlight-category').textContent=p.category;
-      stage.querySelector('h3').textContent=p.title;
-      const paragraph=p.description.split(/\n/)[0];const summary=p.studyFocus||p.contributions||paragraph.match(/^.*?[.!?](?:\s|$)/)?.[0]?.trim()||paragraph;stage.querySelector('.spotlight-description').textContent=summary.length>230?summary.slice(0,227).replace(/\s+\S*$/,'')+'...':summary;
-      stage.querySelector('.spotlight-tech').innerHTML=(p.technologies||'').split(',').map(t=>t.trim()).filter(Boolean).slice(0,3).map(t=>'<span>'+escape(t)+'</span>').join('');
-      link.href='work-'+p.id+'.html';link.textContent=p.studyFocus?'Read case study ↗':'Explore project ↗';
-      [...selector.children].forEach((button,i)=>button.setAttribute('aria-pressed',String(i===index)));
-      if(animate&&!motion.matches){const copy=stage.querySelector('.spotlight-copy');copy.getAnimations().forEach(a=>a.cancel());copy.animate([{opacity:.5,transform:'translateY(5px)'},{opacity:1,transform:'none'}],{duration:250,easing:'ease-out'});}
+
+  function initSpotlight() {
+    const toolbar = $('.portfolio-toolbar');
+    if (!toolbar) return;
+    const candidates = ['gameplay','tools','ai','simulation'].map(tag => projects.find(p => p.video && splitFilter(p).includes(tag))).filter(Boolean);
+    const curated = projects.filter(p => p.studyFocus).slice(0, 4);
+    const featured = curated.length ? curated : [...new Map(candidates.map(p => [p.id, p])).values()];
+    if (!featured.length) return;
+    const stage = document.createElement('div');
+    stage.className = 'project-spotlight';
+    stage.setAttribute('aria-label', 'Featured project spotlight');
+    stage.innerHTML = '<div class="spotlight-top"><span class="eyebrow">Featured Showcase</span><span class="spotlight-index"></span></div><div class="spotlight-stage"><button class="spotlight-art" type="button"><img width="960" height="540" loading="lazy" alt="" referrerpolicy="no-referrer"><span class="spotlight-play" aria-hidden="true">&#9654;</span><span class="spotlight-caption">Watch reel</span></button><div class="spotlight-copy"><p class="eyebrow spotlight-category"></p><h3></h3><p class="spotlight-description"></p><p class="spotlight-tech"></p><a class="text-link">Explore project <span aria-hidden="true">&#8599;</span></a></div></div><div class="spotlight-selector" role="group" aria-label="Choose a featured project"></div>';
+    const selector = stage.querySelector('.spotlight-selector');
+    selector.style.setProperty('--featured-count', featured.length);
+    stage.querySelector('.spotlight-top .eyebrow').textContent = curated.length ? 'Selected Case Studies' : 'Featured Showcase';
+    featured.forEach((p, index) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.innerHTML = '<span class="spotlight-number">0' + (index + 1) + '</span><span>' + escape(p.title) + '</span>';
+      button.addEventListener('click', () => select(index, true));
+      selector.append(button);
+    });
+    function select(index, animate = false) {
+      const p = featured[index], art = stage.querySelector('.spotlight-art'), img = art.querySelector('img'), link = stage.querySelector('.text-link');
+      art.dataset.project = p.id;
+      art.dataset.play = 'true';
+      art.setAttribute('aria-label', 'Watch ' + p.title);
+      img.src = safeURL(p.image);
+      img.alt = p.title + ' project preview';
+      stage.querySelector('.spotlight-index').textContent = '0' + (index + 1) + ' / 0' + featured.length;
+      stage.querySelector('.spotlight-category').textContent = p.category;
+      stage.querySelector('h3').textContent = p.title;
+      const paragraph = p.description.split(/\n/)[0];
+      const summary = p.studyFocus || p.contributions || paragraph.match(/^.*?[.!?](?:\s|$)/)?.[0]?.trim() || paragraph;
+      stage.querySelector('.spotlight-description').textContent = summary.length > 230 ? summary.slice(0, 227).replace(/\s+\S*$/, '') + '...' : summary;
+      const techList = (p.technologies || '').split(',').map(t => t.trim()).filter(Boolean).slice(0, 4);
+      stage.querySelector('.spotlight-tech').textContent = techList.join(' · ');
+      link.href = 'work-' + p.id + '.html';
+      link.textContent = p.studyFocus ? 'Read case study ↗' : 'Explore project ↗';
+      [...selector.children].forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
+      if (animate && !motion.matches) {
+        const copy = stage.querySelector('.spotlight-copy');
+        copy.getAnimations().forEach(a => a.cancel());
+        copy.animate([{opacity: 0.35, transform: 'translateY(10px)'}, {opacity: 1, transform: 'none'}], {duration: 300, easing: 'cubic-bezier(0.16, 1, 0.3, 1)'});
+        img.getAnimations().forEach(a => a.cancel());
+        img.animate([{opacity: 0.55, transform: 'scale(1.06)'}, {opacity: 0.9, transform: 'scale(1)'}], {duration: 420, easing: 'cubic-bezier(0.16, 1, 0.3, 1)'});
+      }
     }
-    toolbar.before(stage);select(0);
+    toolbar.before(stage);
+    select(0);
   }
+
   const projectNodes = new Map([...document.querySelectorAll('#project-grid .project-card')].map(el => [el.dataset.id, el]));
   function render(append = false, animate = false) {
     if (!$('#project-grid')) return;
     const term = $('#project-search').value.trim().toLowerCase();
-    const spotlight=$('.project-spotlight');if(spotlight)spotlight.hidden=!!term||filter!=='all';
+    const spotlight = $('.project-spotlight');
+    if (spotlight) spotlight.hidden = !!term || filter !== 'all';
     const matches = projects.filter(p => (filter === 'all' || splitFilter(p).includes(filter)) && `${p.title} ${p.category} ${p.description || ''}`.toLowerCase().includes(term));
     const visible = matches.slice(0, limit);
     const grid = $('#project-grid');
     const nodes = visible.map(p => {
-      if (!projectNodes.has(p.id)) { const template = document.createElement('template'); template.innerHTML = card(p); projectNodes.set(p.id, template.content.firstElementChild); }
-      const el = projectNodes.get(p.id);el.dataset.discipline = discipline(p);
-      if (!animate && !append) { reveals.unobserve(el);el.dataset.observed = 'true';el.querySelectorAll('*').forEach(child=>child.getAnimations().forEach(a=>a.cancel())); }
+      if (!projectNodes.has(p.id)) {
+        const template = document.createElement('template');
+        template.innerHTML = card(p);
+        projectNodes.set(p.id, template.content.firstElementChild);
+      }
+      const el = projectNodes.get(p.id);
+      el.dataset.discipline = discipline(p);
+      if (!animate && !append) {
+        reveals.unobserve(el);
+        el.dataset.observed = 'true';
+        el.classList.add('scroll-reveal', 'is-revealed');
+        el.style.removeProperty('--reveal-delay');
+        el.querySelectorAll('*').forEach(child => child.getAnimations().forEach(a => a.cancel()));
+      }
       return el;
     });
     if (nodes.length) {
-      if (append) nodes.forEach(el=>{if(el.parentElement!==grid)grid.append(el);});
-      else if (nodes.length!==grid.children.length || nodes.some((el,i)=>el!==grid.children[i])) grid.replaceChildren(...nodes);
+      if (append) nodes.forEach(el => { if (el.parentElement !== grid) grid.append(el); });
+      else if (nodes.length !== grid.children.length || nodes.some((el, i) => el !== grid.children[i])) {
+        grid.replaceChildren(...nodes);
+        if (!motion.matches && !animate) {
+          nodes.slice(0, 9).forEach((el, idx) => {
+            el.animate([{opacity: 0, transform: 'translateY(16px) scale(0.98)'}, {opacity: 1, transform: 'none'}], {
+              duration: 340, delay: idx * 32, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'backwards'
+            });
+          });
+        }
+      }
     } else grid.innerHTML = '<p class="empty-state">No projects found. Try another search or category.</p>';
     $('#project-count').textContent = `Showing ${visible.length} of ${matches.length} ${filter === 'all' ? '' : 'matching '}projects`;
     $('#load-more').hidden = limit >= matches.length;
     $('#load-status').textContent = matches.length ? `${Math.max(0, matches.length - visible.length)} more ${filter === 'all' ? 'projects' : 'matching projects'}${visible.length === matches.length ? ' · You’ve reached the end' : ''}` : 'Clear your search to explore the portfolio.';
     if (animate || append) observeCards();
   }
-  $('#menu-toggle').addEventListener('click', () => { $('.sidebar').classList.toggle('menu-open'); $('#menu-toggle').setAttribute('aria-expanded', String($('.sidebar').classList.contains('menu-open'))); });
+
+  const topbar = $('.topbar');
+  $('#menu-toggle')?.addEventListener('click', () => {
+    topbar?.classList.toggle('menu-open');
+    $('#menu-toggle').setAttribute('aria-expanded', String(topbar?.classList.contains('menu-open')));
+  });
+
   const sections = [...document.querySelectorAll('main>section')];
   const onePage = document.body.dataset.layout !== 'multi-page';
   let navigationTimeout = 0;
+
   function setActiveSection(id) {
     document.querySelectorAll('#nav a').forEach(a => {
       if (onePage ? a.hash === '#' + id : a.getAttribute('href') === id + '.html') {
@@ -359,7 +627,9 @@
       } else if (a.hasAttribute('aria-current')) a.removeAttribute('aria-current');
     });
   }
+
   function activeFromScroll() {
+    if (!sections.length) return;
     const threshold = Math.max(130, Math.min(innerHeight * .38, 300));
     let id = sections[0].id;
     for (const section of sections) {
@@ -368,11 +638,21 @@
     if (innerHeight + scrollY >= document.documentElement.scrollHeight - 3) id = sections.at(-1).id;
     setActiveSection(id);
   }
+
   function finishNavigation() {
     clearTimeout(navigationTimeout);
     navigationTarget = '';
     activeFromScroll();
+    document.querySelectorAll('.scroll-reveal:not(.is-revealed)').forEach(el => {
+      const rect = el.getBoundingClientRect();
+      if (rect.top < innerHeight - 20 && rect.bottom > 20) {
+        reveals.unobserve(el);
+        sectionObserver.unobserve(el);
+        revealElement(el);
+      }
+    });
   }
+
   function arrivedAtTarget() {
     const target = document.getElementById(navigationTarget);
     if (!target) return true;
@@ -380,57 +660,217 @@
     const desired = target.id === 'home' ? 0 : parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
     return Math.abs(top - desired) < 110 || target === sections.at(-1) && innerHeight + scrollY >= document.documentElement.scrollHeight - 3;
   }
+
   function settleNavigation() {
     if (!navigationTarget) return;
     if (arrivedAtTarget()) finishNavigation();
     else navigationTimeout = setTimeout(settleNavigation, 250);
   }
+
   function beginNavigation(id) {
     navigationTarget = id;
     setActiveSection(id);
     clearTimeout(navigationTimeout);
     navigationTimeout = setTimeout(settleNavigation, 2200);
   }
+
   document.querySelectorAll('#nav a').forEach(a => a.addEventListener('click', () => {
     if (onePage) beginNavigation(a.hash.slice(1));
-    $('.sidebar').classList.remove('menu-open');
-    $('#menu-toggle').setAttribute('aria-expanded', 'false');
+    topbar?.classList.remove('menu-open');
+    $('#menu-toggle')?.setAttribute('aria-expanded', 'false');
   }));
+
   document.addEventListener('click', event => {
-    if ($('.sidebar').classList.contains('menu-open') && !event.target.closest('.sidebar')) {
-      $('.sidebar').classList.remove('menu-open');
-      $('#menu-toggle').setAttribute('aria-expanded', 'false');
+    if (topbar?.classList.contains('menu-open') && !event.target.closest('.topbar')) {
+      topbar.classList.remove('menu-open');
+      $('#menu-toggle')?.setAttribute('aria-expanded', 'false');
     }
   });
+
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && $('.sidebar').classList.contains('menu-open')) {
-      $('.sidebar').classList.remove('menu-open');
-      $('#menu-toggle').setAttribute('aria-expanded', 'false');
-      $('#menu-toggle').focus();
+    if (event.key === 'Escape' && topbar?.classList.contains('menu-open')) {
+      topbar.classList.remove('menu-open');
+      $('#menu-toggle')?.setAttribute('aria-expanded', 'false');
+      $('#menu-toggle')?.focus();
     }
   });
+
   const aliases = {entrance:'home',hero:'home',control:'about',skills:'about',projects:'portfolio',career:'about',resume:'about'};
-  if (onePage && aliases[location.hash.slice(1)]) { const id = aliases[location.hash.slice(1)]; if (document.getElementById(id)) { history.replaceState(null, '', '#' + id); beginNavigation(id); document.getElementById(id).scrollIntoView(); } }
+  if (onePage && aliases[location.hash.slice(1)]) {
+    const id = aliases[location.hash.slice(1)];
+    if (document.getElementById(id)) {
+      history.replaceState(null, '', '#' + id);
+      beginNavigation(id);
+      document.getElementById(id).scrollIntoView();
+    }
+  }
+
   addEventListener('scroll', () => { if (navigationTarget && arrivedAtTarget()) finishNavigation(); else if (!navigationTarget) activeFromScroll(); }, {passive: true});
   addEventListener('scrollend', event => { if (navigationTarget && (event.target === document || event.target === window) && arrivedAtTarget()) finishNavigation(); });
   addEventListener('wheel', () => { if (navigationTarget) finishNavigation(); }, {passive: true});
   addEventListener('touchstart', () => { if (navigationTarget) finishNavigation(); }, {passive: true});
   addEventListener('keydown', event => { if (navigationTarget && ['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key)) finishNavigation(); });
   activeFromScroll();
+
+  (function initScrollProgress() {
+    const progressBar = $('.topbar-progress');
+    if (!progressBar) return;
+
+    const sectionNames = { home: 'Home', about: 'About', portfolio: 'Portfolio', services: 'Services', fab: 'Fab', hire: 'Hire On', contact: 'Contact' };
+    const segmented = onePage && sections.length > 1 && window.ScrollProgress;
+    let segmentEls = [], rail = null, railFill = null, railItems = [], progressFrame = 0;
+
+    if (segmented) {
+      progressBar.removeAttribute('aria-hidden');
+      progressBar.classList.add('is-segmented');
+      progressBar.setAttribute('role', 'progressbar');
+      progressBar.setAttribute('aria-label', 'Section reading progress');
+      progressBar.setAttribute('aria-valuemin', '0');
+      progressBar.setAttribute('aria-valuemax', '100');
+      progressBar.setAttribute('aria-valuenow', '0');
+
+      const railNav = document.createElement('nav');
+      railNav.className = 'scroll-rail';
+      railNav.setAttribute('aria-label', 'Section scroll progress');
+      railNav.dataset.tone = 'dark';
+      railNav.innerHTML = '<div class="scroll-rail-track" aria-hidden="true"><span class="scroll-rail-fill"></span></div>';
+      rail = railNav;
+      railFill = railNav.querySelector('.scroll-rail-fill');
+
+      sections.forEach(section => {
+        const label = sectionNames[section.id] || section.id;
+
+        const seg = document.createElement('span');
+        seg.className = 'topbar-progress-segment';
+        seg.dataset.section = section.id;
+        seg.innerHTML = '<span class="topbar-progress-fill"></span>';
+        progressBar.append(seg);
+        segmentEls.push({ el: seg, fill: seg.querySelector('.topbar-progress-fill') });
+
+        const item = document.createElement('a');
+        item.className = 'scroll-rail-item';
+        item.href = '#' + section.id;
+        item.dataset.section = section.id;
+        item.innerHTML = `<span class="scroll-rail-pct" aria-hidden="true"></span><span class="scroll-rail-label">${escape(label)}</span><span class="scroll-rail-tick" aria-hidden="true"></span>`;
+        item.addEventListener('click', () => beginNavigation(section.id));
+        railNav.append(item);
+        railItems.push({ el: item, pct: item.querySelector('.scroll-rail-pct') });
+      });
+
+      document.body.append(railNav);
+    } else {
+      progressBar.removeAttribute('aria-hidden');
+      progressBar.setAttribute('role', 'progressbar');
+      progressBar.setAttribute('aria-label', 'Page reading progress');
+      progressBar.setAttribute('aria-valuemin', '0');
+      progressBar.setAttribute('aria-valuemax', '100');
+    }
+
+    const updateProgress = () => {
+      progressFrame = 0;
+      const docHeight = document.documentElement.scrollHeight;
+      if (!segmented) {
+        const max = docHeight - innerHeight;
+        const ratio = max > 0 ? Math.min(1, Math.max(0, scrollY / max)) : 0;
+        progressBar.style.transform = `scaleX(${ratio.toFixed(4)})`;
+        progressBar.setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
+        return;
+      }
+
+      const rects = sections.map(section => ({
+        id: section.id,
+        label: sectionNames[section.id] || section.id,
+        top: section.offsetTop,
+        height: section.offsetHeight
+      }));
+      const themeMode = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+      const state = window.ScrollProgress.computeSectionProgress(rects, scrollY, innerHeight, docHeight, themeMode);
+      progressBar.setAttribute('aria-valuenow', String(Math.round(state.overall * 100)));
+      progressBar.setAttribute('aria-valuetext', `${sectionNames[state.activeId] || state.activeId} · ${Math.round(state.overall * 100)}%`);
+
+      state.sections.forEach((sec, index) => {
+        const seg = segmentEls[index];
+        if (seg) {
+          seg.el.style.flexGrow = String(sec.weight);
+          seg.fill.style.transform = `scaleX(${sec.progress.toFixed(4)})`;
+          seg.el.classList.toggle('is-active', sec.active);
+          seg.el.classList.toggle('is-completed', sec.completed);
+        }
+        const railItem = railItems[index];
+        if (railItem) {
+          railItem.el.classList.toggle('is-active', sec.active);
+          railItem.el.classList.toggle('is-completed', sec.completed);
+          if (sec.active) {
+            railItem.el.setAttribute('aria-current', 'location');
+            railItem.pct.textContent = `${Math.round(sec.progress * 100)}%`;
+          } else {
+            railItem.el.removeAttribute('aria-current');
+            railItem.pct.textContent = '';
+          }
+        }
+      });
+
+      if (rail && railFill) {
+        rail.dataset.tone = state.activeTone;
+        railFill.style.transform = `scaleY(${state.overall.toFixed(4)})`;
+      }
+    };
+
+    const scheduleProgress = () => {
+      if (!progressFrame) progressFrame = requestAnimationFrame(updateProgress);
+    };
+
+    addEventListener('scroll', scheduleProgress, {passive: true});
+    addEventListener('resize', scheduleProgress, {passive: true});
+    window.addEventListener('portfolio-theme-change', scheduleProgress);
+    if (window.ResizeObserver) new ResizeObserver(scheduleProgress).observe(document.body);
+    updateProgress();
+  })();
+
+  (function initThemeToggle() {
+    const toggle = $('#theme-toggle');
+    const root = document.documentElement;
+    const syncUI = mode => {
+      const isLight = mode === 'light';
+      root.dataset.theme = mode;
+      const meta = $('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', isLight ? '#F6F4EE' : '#07080C');
+      if (!toggle) return;
+      toggle.setAttribute('aria-pressed', String(isLight));
+      toggle.setAttribute('aria-label', isLight ? 'Switch to dark mode' : 'Switch to light mode');
+      const icon = toggle.querySelector('.theme-icon');
+      const label = toggle.querySelector('.theme-label');
+      if (icon) icon.innerHTML = isLight ? '&#9790;' : '&#9728;';
+      if (label) label.textContent = isLight ? 'Dark' : 'Light';
+    };
+    const initial = root.dataset.theme === 'light' ? 'light' : 'dark';
+    syncUI(initial);
+    toggle?.addEventListener('click', () => {
+      const next = root.dataset.theme === 'light' ? 'dark' : 'light';
+      try { localStorage.setItem('portfolio-theme', next); } catch {}
+      syncUI(next);
+      window.dispatchEvent(new Event('portfolio-theme-change'));
+    });
+  })();
+
   document.querySelectorAll('[data-filter]').forEach(b => b.addEventListener('click', () => {
     filter = b.dataset.filter; limit = batchSize;
     document.querySelectorAll('[data-filter]').forEach(el => el.setAttribute('aria-pressed', String(el === b)));
     render();
   }));
+
   let searchTimer;
   $('#project-search')?.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { limit = batchSize; render(); }, 140); });
+
   $('#load-more')?.addEventListener('click', () => {
     const count = $('#project-grid').children.length;
-    limit += batchSize; render(true);
+    limit += batchSize;
+    render(true);
     const added = $('#project-grid').children[count];
-    added?.querySelector('button')?.focus({preventScroll:true});
-    added?.scrollIntoView({behavior:motion.matches ? 'instant' : 'smooth', block:'start'});
+    added?.querySelector('button')?.focus({preventScroll: true});
+    added?.scrollIntoView({behavior: motion.matches ? 'instant' : 'smooth', block: 'start'});
   });
+
   function youtubeID(url) {
     try {
       const u = new URL(url);
@@ -439,12 +879,13 @@
     } catch {}
     return null;
   }
-  function playEmbedded(id, container=$('.detail-media')) {
+
+  function playEmbedded(id, container = $('.detail-media')) {
     if (!/^[a-zA-Z0-9_-]{11}$/.test(id)) return;
     if (location.protocol === 'file:') {
       const notice = document.createElement('div');
       notice.className = 'video-setup';
-      notice.innerHTML = '<strong>Open the portfolio through the local server to play this video here.</strong><p>YouTube requires a website address for embedded playback. In this project folder, run <code>node tools/admin-server.cjs</code>, then open <a href="http://127.0.0.1:8080/">http://127.0.0.1:8080/</a>.</p>';
+      notice.innerHTML = '<strong>Open the portfolio through the local server to play this video here.</strong><p>YouTube requires a website address for embedded playback. In this project folder, run <code>node tools/admin-server.cjs</code>, then open <a href="http://127.0.0.1:3000/">http://127.0.0.1:3000/</a>.</p>';
       container.replaceChildren(notice);
       return;
     }
@@ -457,33 +898,55 @@
     container.replaceChildren(iframe);
     iframe.focus();
   }
+
   function openProject(p, autoplay = false) {
     const video = safeURL(p.video), link = safeURL(p.link), thumb = safeURL(p.image), yt = youtubeID(video);
     const localVideo = video && /\.(mp4|webm)$/i.test(video);
-    const media = localVideo ? `<video src="${escape(video)}" controls playsinline preload="metadata" poster="${escape(thumb)}"></video>` : yt && /^[a-zA-Z0-9_-]{11}$/.test(yt) ? `<button class="video-consent" data-youtube="${escape(yt)}" aria-label="Play ${escape(p.title)} video"><img src="${escape(thumb)}" alt="${escape(p.title)}"><span class="video-play-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="m8 4 12 8-12 8z"/></svg></span></button>` : `<img src="${escape(thumb)}" alt="${escape(p.title)}">`;
-    $('#project-category').textContent = p.category;
-    $('#project-detail').innerHTML = `<div class="detail-media">${media}</div><div class="detail-heading"><h2 id="project-title">${escape(p.title)}</h2>${link && link !== video && !youtubeID(link) ? `<a class="button secondary" href="${escape(link)}" target="_blank" rel="noopener">Project page ↗</a>` : ''}</div><p class="detail-description">${escape(p.description || 'Explore the project footage for a closer look at this experience.')}</p>${p.contributions ? `<h3 class="detail-label">MY CONTRIBUTIONS</h3><p class="detail-description">${escape(p.contributions)}</p>` : ''}${p.technologies ? `<h3 class="detail-label">TECHNOLOGIES</h3><div class="detail-tags">${p.technologies.split(',').map(t => `<span>${escape(t.trim())}</span>`).join('')}</div>` : ''}`;
-    if(p.studyFocus) $('#project-detail').insertAdjacentHTML('beforeend', '<p><a class="button secondary" href="work-'+escape(p.id)+'.html">Read the full case study &#8599;</a></p>');
-    $('#project-dialog').showModal(); $('#project-dialog').scrollTop = 0;
+    const media = localVideo
+      ? `<video src="${escape(video)}" controls playsinline preload="metadata" poster="${escape(thumb)}"></video>`
+      : yt && /^[a-zA-Z0-9_-]{11}$/.test(yt)
+        ? `<button class="video-consent" data-youtube="${escape(yt)}" aria-label="Play ${escape(p.title)} video"><img src="${escape(thumb)}" alt="${escape(p.title)}" referrerpolicy="no-referrer"><span class="video-play-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="m8 4 12 8-12 8z"/></svg></span></button>`
+        : `<img src="${escape(thumb)}" alt="${escape(p.title)}" referrerpolicy="no-referrer">`;
+    const badgeLabel = p.badge === 'featured' ? 'Featured' : p.badge === 'new' ? 'New' : '';
+    $('#project-category').innerHTML = `${escape(p.category)}${badgeLabel ? ` <span class="detail-badge detail-badge--${escape(p.badge)}">${badgeLabel}</span>` : ''}`;
+    const techItems = (p.technologies || '').split(',').map(t => t.trim()).filter(Boolean);
+    $('#project-detail').innerHTML = `<div class="detail-media">${media}</div><div class="detail-heading"><h2 id="project-title">${escape(p.title)}</h2>${link && link !== video && !youtubeID(link) ? `<a class="button secondary" href="${escape(link)}" target="_blank" rel="noopener">Project page &#8599;</a>` : ''}</div><p class="detail-description">${escape(p.description || 'Explore the project footage for a closer look at this experience.')}</p>${p.contributions ? `<h3 class="detail-label">My Contributions</h3><p class="detail-description">${escape(p.contributions)}</p>` : ''}${techItems.length ? `<h3 class="detail-label">Technologies</h3><p class="detail-tech-line">${escape(techItems.join(' · '))}</p>` : ''}`;
+    if (p.studyFocus) $('#project-detail').insertAdjacentHTML('beforeend', '<p class="detail-study-cta"><a class="button secondary" href="work-' + escape(p.id) + '.html">Read the full case study &#8599;</a></p>');
+    $('#project-dialog').showModal();
+    $('#project-dialog').scrollTop = 0;
     if (autoplay && yt) playEmbedded(yt);
     else if (autoplay && localVideo) $('.detail-media video').play().catch(() => {});
   }
+
   document.addEventListener('click', e => {
     const a = e.target.closest('[data-project]');
-    if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && e.button === 0) { const p = projects.find(p => p.id === a.dataset.project); if (p) { e.preventDefault(); openProject(p, a.dataset.play === 'true'); } }
+    if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && e.button === 0) {
+      const p = projects.find(p => p.id === a.dataset.project);
+      if (p) { e.preventDefault(); openProject(p, a.dataset.play === 'true'); }
+    }
     const play = e.target.closest('[data-youtube]');
-    if (play) { e.preventDefault(); playEmbedded(play.dataset.youtube,play.closest('.detail-media, .project-page-media')); }
+    if (play) { e.preventDefault(); playEmbedded(play.dataset.youtube, play.closest('.detail-media, .project-page-media')); }
   });
-  $('#close-project').addEventListener('click', () => $('#project-dialog').close());
-  $('#project-dialog').addEventListener('close', () => { $('#project-detail').innerHTML = ''; });
+
+  $('#close-project')?.addEventListener('click', () => $('#project-dialog').close());
+  $('#project-dialog')?.addEventListener('close', () => { $('#project-detail').innerHTML = ''; });
+
   if ($('#copy-email')) $('#copy-email').hidden = false;
   $('#copy-email')?.addEventListener('click', async () => {
     const email = $('.email-address').textContent;
-    try { await navigator.clipboard.writeText(email); $('#copy-email').textContent = 'Email copied ✓'; $('#announcement').textContent = 'Email copied'; }
-    catch { $('#copy-email').textContent = 'Select the address below'; const range = document.createRange(); range.selectNodeContents($('.email-address')); getSelection().removeAllRanges(); getSelection().addRange(range); }
+    try {
+      await navigator.clipboard.writeText(email);
+      $('#copy-email').textContent = 'Email copied ✓';
+      $('#announcement').textContent = 'Email copied';
+    } catch {
+      $('#copy-email').textContent = 'Select the address below';
+      const range = document.createRange();
+      range.selectNodeContents($('.email-address'));
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+    }
   });
-  // Generated JSON is inert, escaped at build time, and works even when opened locally.
-  // Only the visible batch creates image elements; remaining media waits for Load more.
+
   try {
     projects = JSON.parse($('#portfolio-data').textContent);
     initSpotlight();
@@ -492,17 +955,22 @@
   } catch {
     if ($('#project-count')) $('#project-count').textContent = 'Project data could not load. Reload the page to try again.';
   }
+
   if ($('#fab-grid')) {
     try {
       const listings = JSON.parse($('#fab-data').textContent), batch = 3;
       let shown = Math.min(batch, listings.length);
-      const update = () => { $('#fab-load-more').hidden = shown >= listings.length; $('#fab-count').textContent = listings.length ? `Showing ${shown} of ${listings.length} listings` : 'Listings are being prepared.'; };
+      const update = () => {
+        $('#fab-load-more').hidden = shown >= listings.length;
+        $('#fab-count').textContent = listings.length ? `Showing ${shown} of ${listings.length} listings` : 'Listings are being prepared.';
+      };
       $('#fab-load-more').addEventListener('click', () => {
         const more = listings.slice(shown, shown + batch);
-        $('#fab-grid').insertAdjacentHTML('beforeend', more.map(item => `<article class="fab-card"><div class="fab-art">${item.image?`<img src="${escape(safeURL(item.image))}" alt="${escape(item.title)} artwork" loading="lazy">`:'<span aria-hidden="true">FAB</span>'}</div><div class="fab-copy"><span class="eyebrow">FAB LISTING</span><h3>${escape(item.title)}</h3><p>${escape(item.description)}</p><a class="text-link" href="${escape(safeURL(item.url))}" target="_blank" rel="noopener">${item.url.includes('/portal/')?'Publisher preview':'View on Fab'} ↗</a></div></article>`).join(''));
-        shown += more.length;update();
+        $('#fab-grid').insertAdjacentHTML('beforeend', more.map(item => `<article class="fab-card"><div class="fab-art">${item.image?`<img src="${escape(safeURL(item.image))}" alt="${escape(item.title)} artwork" loading="lazy" referrerpolicy="no-referrer">`:'<span aria-hidden="true">FAB</span>'}</div><div class="fab-copy"><span class="eyebrow">Fab Listing</span><h3>${escape(item.title)}</h3><p>${escape(item.description)}</p><a class="text-link" href="${escape(safeURL(item.url))}" target="_blank" rel="noopener">${item.url.includes('/portal/')?'Publisher preview':'View on Fab'} &#8599;</a></div></article>`).join(''));
+        shown += more.length;
+        update();
         document.querySelectorAll('#fab-grid .fab-card:not([data-observed])').forEach(registerReveal);
-        $('#fab-grid .fab-card:nth-child(' + (shown - more.length + 1) + ')')?.scrollIntoView({behavior:motion.matches?'instant':'smooth',block:'nearest'});
+        $('#fab-grid .fab-card:nth-child(' + (shown - more.length + 1) + ')')?.scrollIntoView({behavior: motion.matches ? 'instant' : 'smooth', block: 'nearest'});
       });
       update();
     } catch { $('#fab-count').textContent = 'Fab listings could not load.'; }

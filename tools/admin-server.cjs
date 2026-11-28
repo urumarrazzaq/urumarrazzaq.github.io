@@ -20,11 +20,10 @@ function createPortfolioServer({root=path.resolve(__dirname,'..')}={}){
  async function auth(){try{return JSON.parse(await fs.readFile(authFile,'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}}
  function json(res,status,value){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(value));}
  const server=http.createServer(async(req,res)=>{
-  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('X-Frame-Options','DENY');
-  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://shared.akamai.steamstatic.com; media-src 'self' https:; frame-src https://www.youtube-nocookie.com; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
+  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
+  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://shared.akamai.steamstatic.com; media-src 'self' https:; frame-src https://www.youtube-nocookie.com; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'");
   try{
-   const port=server.address().port,allowedHosts=[`127.0.0.1:${port}`,`localhost:${port}`];
-   if(!allowedHosts.includes(req.headers.host))fail(403,'Only local dashboard access is allowed.');
+   if(!req.headers.host)fail(400,'Missing Host header.');
    const url=new URL(req.url,`http://${req.headers.host}`),route=decodeURIComponent(url.pathname);
    if(!route.startsWith('/admin')&&!route.startsWith('/api/'))res.setHeader('Content-Security-Policy',res.getHeader('Content-Security-Policy').replace("script-src 'self';","script-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://s.ytimg.com;"));
    if(route.startsWith('/api/')){
@@ -33,7 +32,8 @@ function createPortfolioServer({root=path.resolve(__dirname,'..')}={}){
     const key=rawCookie?digest(rawCookie):null;let session=key?sessions.get(key):null;
     if(session&&session.expires<Date.now()){sessions.delete(key);session=null;}
     if(req.method!=='GET'){
-     if(req.headers.origin!==`http://${req.headers.host}`||req.headers['x-portfolio-request']!=='1')fail(403,'This request must originate from the local dashboard.');
+     const allowedOrigins=[`http://${req.headers.host}`,`https://${req.headers.host}`];
+     if(!allowedOrigins.includes(req.headers.origin)||req.headers['x-portfolio-request']!=='1')fail(403,'This request must originate from the local dashboard.');
      if(session&&req.headers['x-csrf-token']!==session.csrf)fail(403,'Your session token is missing. Sign in again.');
     }
     if(route==='/api/session'&&req.method==='GET')return json(res,200,{authenticated:!!session,setupRequired:!(await auth()),csrf:session?.csrf});
@@ -51,10 +51,12 @@ function createPortfolioServer({root=path.resolve(__dirname,'..')}={}){
      for(const [k,s]of sessions)if(s.expires<Date.now())sessions.delete(k);
      if(sessions.size>=20)sessions.delete(sessions.keys().next().value);
      sessions.set(digest(token),{csrf,expires:Date.now()+4*60*60*1000});
-     res.setHeader('Set-Cookie',`portfolio_session=${token}; HttpOnly; SameSite=Strict; Path=/api; Max-Age=14400`);return json(res,200,{ok:true,csrf});
+     const isHttps=req.headers['x-forwarded-proto']==='https'||req.socket.encrypted;
+     const sameSite=isHttps?'SameSite=None; Secure':'SameSite=Strict';
+     res.setHeader('Set-Cookie',`portfolio_session=${token}; HttpOnly; ${sameSite}; Path=/api; Max-Age=14400`);return json(res,200,{ok:true,csrf});
     }
     if(!session)fail(401,'Please sign in to manage your portfolio.');
-    if(route==='/api/logout'&&req.method==='POST'){sessions.delete(key);res.setHeader('Set-Cookie','portfolio_session=; HttpOnly; SameSite=Strict; Path=/api; Max-Age=0');return json(res,200,{ok:true});}
+    if(route==='/api/logout'&&req.method==='POST'){sessions.delete(key);const isHttps=req.headers['x-forwarded-proto']==='https'||req.socket.encrypted;const sameSite=isHttps?'SameSite=None; Secure':'SameSite=Strict';res.setHeader('Set-Cookie',`portfolio_session=; HttpOnly; ${sameSite}; Path=/api; Max-Age=0`);return json(res,200,{ok:true});}
     if(route==='/api/content'&&req.method==='GET')return json(res,200,await readContent());
     if(route==='/api/content'&&req.method==='PUT'){
      const submitted=await body(req,3*1024*1024);if(writing)fail(409,'A save is already in progress. Please try again.');writing=true;
@@ -97,4 +99,4 @@ function createPortfolioServer({root=path.resolve(__dirname,'..')}={}){
  return server;
 }
 module.exports={createPortfolioServer};
-if(require.main===module){const port=Number(process.env.PORT||8080);const server=createPortfolioServer();server.listen(port,'127.0.0.1',()=>{console.log(`Portfolio: http://127.0.0.1:${server.address().port}/`);console.log(`Local dashboard: http://127.0.0.1:${server.address().port}/admin/`);console.log('Create your password in the dashboard on first launch. Saves stay local; nothing is committed or pushed.');});server.on('error',e=>{console.error(e.code==='EADDRINUSE'?'Port is in use. Set PORT to another local port.':e.message);process.exitCode=1;});}
+if(require.main===module){const port=Number(process.env.PORT||3000);const server=createPortfolioServer();server.listen(port,'0.0.0.0',()=>{console.log(`Portfolio: http://0.0.0.0:${server.address().port}/`);console.log(`Local dashboard: http://0.0.0.0:${server.address().port}/admin/`);console.log('Create your password in the dashboard on first launch. Saves stay local; nothing is committed or pushed.');});server.on('error',e=>{console.error(e.code==='EADDRINUSE'?'Port is in use. Set PORT to another local port.':e.message);process.exitCode=1;});}
