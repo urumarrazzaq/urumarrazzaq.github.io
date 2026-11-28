@@ -8,6 +8,27 @@
     logo.innerHTML='<span class="logo-letter logo-u" aria-hidden="true">U</span><span class="logo-letter logo-r" aria-hidden="true">R</span><span class="logo-dot" aria-hidden="true">.</span>';
   }
   document.addEventListener('visibilitychange',()=>document.body.classList.toggle('page-inactive',document.hidden));
+  const themeToggle=$('#theme-toggle');
+  if(themeToggle){
+    const syncTheme=()=>{
+      const dark=document.documentElement.dataset.theme==='dark';
+      const label=dark?'Light':'Dark';
+      themeToggle.hidden=false;
+      themeToggle.setAttribute('aria-pressed',String(dark));
+      themeToggle.setAttribute('aria-label',dark?'Switch to Studio Light theme':'Switch to Obsidian Dark theme');
+      themeToggle.querySelector('.theme-label').textContent=label;
+      themeToggle.querySelector('.theme-icon').textContent=dark?'☀':'☾';
+    };
+    themeToggle.addEventListener('click',()=>{
+      const next=document.documentElement.dataset.theme==='dark'?'light':'dark';
+      document.documentElement.dataset.theme=next;
+      try{localStorage.setItem('portfolio-theme',next);}catch{}
+      syncTheme();
+      const announce=$('#announcement');
+      if(announce)announce.textContent=next==='dark'?'Switched to Obsidian Dark theme':'Switched to Studio Light theme';
+    });
+    syncTheme();
+  }
   const batchSize = 9;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const testimonialCards=[...document.querySelectorAll('#testimonial-grid .testimonial')];
@@ -98,7 +119,7 @@
   const splitFilter = p => p.filter.split(/\s+/).map(x => x.replace(/^filter-/, ''));
   const discipline = p => ['simulation','tools','archviz','ai','uiux'].find(key => splitFilter(p).includes(key)) || 'gameplay';
   function card(p) {
-    return `<article class="project-card" data-discipline="${discipline(p)}" data-id="${escape(p.id)}"><button class="project-image" data-project="${escape(p.id)}"${p.video?' data-play="true"':''} aria-label="${p.video?'Watch':'Explore'} ${escape(p.title)} inside the website"><img src="${escape(safeURL(p.image))}" alt="${escape(p.title)} — project thumbnail" loading="lazy" width="640" height="360">${p.video?'<span class="play-badge" aria-hidden="true">▶</span><span class="play-label">WATCH SHOWCASE</span>':'<span class="play-label">PROJECT DETAILS</span>'}</button><div class="project-copy"><p class="eyebrow">${escape(p.category)}</p><h3><button data-project="${escape(p.id)}">${escape(p.title)}</button></h3><p>${escape(p.description || 'Project footage and a closer look at the experience.')}</p><a class="text-link" href="work-${escape(p.id)}.html" data-project="${escape(p.id)}">Project details <span>&#8599;</span></a></div></article>`;
+    return `<article class="project-card" data-discipline="${discipline(p)}" data-id="${escape(p.id)}"><button class="project-image" data-project="${escape(p.id)}"${p.video?' data-play="true"':''} aria-label="${p.video?'Watch':'Explore'} ${escape(p.title)} inside the website"><img src="${escape(safeURL(p.image))}" alt="${escape(p.title)} — project thumbnail" loading="lazy" width="640" height="360">${p.video?'<span class="play-badge" aria-hidden="true">▶</span><span class="play-label">WATCH SHOWCASE</span>':'<span class="play-label">PROJECT DETAILS</span>'}</button><div class="project-copy"><p class="eyebrow">${escape(p.category)}</p><h3><button data-project="${escape(p.id)}">${escape(p.title)}</button></h3><p>${escape(p.description || 'Project footage and a closer look at the experience.')}</p><div class="project-foot"><a class="text-link" href="work-${escape(p.id)}.html" data-project="${escape(p.id)}">Project details <span>&#8599;</span></a></div></div></article>`;
   }
   // Each part of the portfolio has its own entrance, while content stays visible if motion is off.
   function revealFrames(target) {
