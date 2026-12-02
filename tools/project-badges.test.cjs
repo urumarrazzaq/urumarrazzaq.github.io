@@ -132,3 +132,18 @@ test('software engineering tools strip validates and renders requested tools', (
   assert.match(files['about.html'], /data-label="SDK Integrations"/);
 });
 
+test('interactive Three.js 3D Lab page and portfolio showcase render for static hosting', () => {
+  const source = JSON.parse(fs.readFileSync(path.join(root, 'assets/data/content.json'), 'utf8'));
+  const files = renderFiles(validateContent(source));
+  const lab = files['3d-lab.html'];
+  assert.ok(lab, 'Expected generated 3d-lab.html page');
+  assert.match(lab, /id="lab-canvas-mount"/);
+  assert.match(lab, /id="lab-dock"/);
+  assert.match(lab, /id="lab-explode"/);
+  assert.match(lab, /assets\/js\/lab-page\.js\?v=/);
+  assert.match(files['index.html'], /id="portfolio-rig-mount"/);
+  assert.match(files['index.html'], /href="3d-lab\.html"/);
+  assert.match(files['sitemap.xml'], /3d-lab\.html/);
+});
+
+

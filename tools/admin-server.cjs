@@ -183,7 +183,7 @@ function createPortfolioServer({root=path.resolve(__dirname,'..')}={}){
    if(!['GET','HEAD'].includes(req.method))fail(405,'Method not allowed.');
    if(route==='/admin'){res.writeHead(302,{Location:'/admin/'}).end();return;}
    let relative=route==='/'?'index.html':route==='/admin/'?'admin/index.html':route.replace(/^\//,'');
-   if(relative.split('/').some(s=>s.startsWith('.')||s==='..')||!(/^(index|one-page|home|about|portfolio|services|fab|hire|contact)\.html$/.test(relative)||/^(work-[a-zA-Z0-9_-]+\.html|robots\.txt|sitemap\.xml)$/.test(relative)||/^(admin\/(index\.html|admin\.css|admin\.js)|assets\/(css|js|img|uploads|data|vendor)\/.+|resume\/.+\.pdf)$/.test(relative)))fail(404,'File not found.');
+   if(relative.split('/').some(s=>s.startsWith('.')||s==='..')||!(/^(index|one-page|home|about|portfolio|services|fab|hire|contact|3d-lab)\.html$/.test(relative)||/^(work-[a-zA-Z0-9_-]+\.html|robots\.txt|sitemap\.xml)$/.test(relative)||/^(admin\/(index\.html|admin\.css|admin\.js)|assets\/(css|js|img|uploads|data|vendor)\/.+|resume\/.+\.pdf)$/.test(relative)))fail(404,'File not found.');
    const filename=path.resolve(root,relative);if(!filename.startsWith(root+path.sep))fail(404,'File not found.');
    const real=await fs.realpath(filename);if(!real.startsWith(root+path.sep)||real.includes(path.sep+'.local'+path.sep))fail(404,'File not found.');
    const stat=await fs.stat(real);if(!stat.isFile())fail(404,'File not found.');

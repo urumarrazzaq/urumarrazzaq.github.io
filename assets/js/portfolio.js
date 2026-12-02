@@ -1401,4 +1401,61 @@
       update();
     } catch { $('#fab-count').textContent = 'Fab listings could not load.'; }
   }
+
+  const rigMount = $('#portfolio-rig-mount');
+  if (rigMount) {
+    const partBanner = $('#lab-inline-part');
+    const explodeBtn = $('#lab-inline-explode');
+    const modeButtons = [...document.querySelectorAll('[data-inline-mode]')];
+    let rigController = null;
+    let exploded = false;
+
+    const bootInlineRig = async () => {
+      try {
+        const scriptEl = document.querySelector('script[src*="assets/js/portfolio.js"]');
+        const modUrl = scriptEl ? new URL('unreal-rig-3d.js', scriptEl.src).href : './assets/js/unreal-rig-3d.js';
+        const { initUnrealRigLab } = await import(modUrl);
+        rigController = initUnrealRigLab(rigMount, {
+          compact: true,
+          theme: document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
+          accent: document.documentElement.dataset.accent || 'vermilion',
+          onInspectPart: part => {
+            if (!partBanner) return;
+            if (!part) {
+              partBanner.hidden = true;
+              partBanner.textContent = '';
+              return;
+            }
+            partBanner.hidden = false;
+            partBanner.textContent = `${part.title} — ${part.spec}`;
+          }
+        });
+      } catch {
+        rigMount.innerHTML = '<div class="lab-fallback"><strong>3D Sentinel Preview</strong><p>Open the fullscreen 3D Lab to explore the interactive rig.</p></div>';
+      }
+    };
+
+    modeButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.inlineMode;
+        modeButtons.forEach(el => el.setAttribute('aria-pressed', String(el === btn)));
+        rigController?.setMode(mode);
+      });
+    });
+
+    explodeBtn?.addEventListener('click', () => {
+      exploded = !exploded;
+      explodeBtn.setAttribute('aria-pressed', String(exploded));
+      rigController?.setExplode(exploded ? 0.78 : 0);
+    });
+
+    window.addEventListener('portfolio-theme-change', () => {
+      rigController?.setTheme(
+        document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
+        document.documentElement.dataset.accent || 'vermilion'
+      );
+    });
+    window.addEventListener('pagehide', () => rigController?.dispose());
+    bootInlineRig();
+  }
 })();
