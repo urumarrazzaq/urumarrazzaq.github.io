@@ -54,6 +54,13 @@
     const heroSection = $('.hero');
     let width = 0, height = 0, dpr = 1, animId = 0, inView = true;
     let time = 0, pointerX = 0.68, pointerY = 0.42, targetX = 0.68, targetY = 0.42;
+    let accentRgb = '255, 90, 38';
+    const syncTerrainAccent = () => {
+      const rgb = getComputedStyle(document.documentElement).getPropertyValue('--accent-rgb').trim();
+      if (rgb) accentRgb = rgb;
+    };
+    syncTerrainAccent();
+    window.addEventListener('portfolio-theme-change', syncTerrainAccent);
 
     const resize = () => {
       if (!heroSection) return;
@@ -131,7 +138,7 @@
           const hot = Math.max(0, 1 - pt.dist * 3.6);
           if (hot > 0.05 || pt.crest > 18) {
             const alpha = Math.min(0.85, hot * 0.85 + (pt.crest > 18 ? 0.16 : 0));
-            ctx.fillStyle = `rgba(255, 90, 38, ${alpha.toFixed(3)})`;
+            ctx.fillStyle = `rgba(${accentRgb}, ${alpha.toFixed(3)})`;
             ctx.beginPath();
             ctx.arc(pt.x, pt.y, hot > 0.2 ? 2.1 : 1.3, 0, Math.PI * 2);
             ctx.fill();
@@ -297,8 +304,58 @@
     return '';
   }
 
+  const ACTIVITY_KEY = 'portfolio-project-activity-v1';
+  const readActivity = () => {
+    try { return JSON.parse(localStorage.getItem(ACTIVITY_KEY) || '{}') || {}; } catch { return {}; }
+  };
+  const writeActivity = data => {
+    try { localStorage.setItem(ACTIVITY_KEY, JSON.stringify(data)); } catch {}
+  };
+  const formatViews = count => {
+    const n = Math.max(0, Math.round(Number(count) || 0));
+    return n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n);
+  };
+  const effectiveStats = p => {
+    const activity = readActivity()[p.id];
+    const baseViews = Math.max(0, Math.round(Number(p.views || 0)));
+    const baseEng = Math.max(0, Math.min(100, Math.round(Number(p.engagement || 0))));
+    if (!activity) return { views: baseViews, engagement: baseEng, explored: false };
+    const views = baseViews + Math.max(0, Number(activity.views || 0));
+    const bonus = (activity.views ? 1 : 0) + (activity.played ? 2 : 0) + (activity.read ? 2 : 0);
+    return { views, engagement: Math.min(100, baseEng + bonus), explored: true };
+  };
+  const statsMarkup = p => {
+    const { views, engagement, explored } = effectiveStats(p);
+    return `<div class="project-stats${explored ? ' is-explored' : ''}" aria-label="Project engagement stats"><span class="project-stat"><svg class="project-stat-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.7"/></svg><span class="project-stat-num" data-stat="views">${formatViews(views)}</span><span class="project-stat-label">views</span></span><span class="project-stat-sep" aria-hidden="true">&middot;</span><span class="project-stat project-stat--engagement"><span class="project-stat-num" data-stat="engagement">${engagement}%</span><span class="project-stat-label">engaged</span><span class="project-stat-meter" aria-hidden="true"><span style="transform:scaleX(${(engagement / 100).toFixed(2)})"></span></span></span></div>`;
+  };
+  const syncCardStats = id => {
+    const p = projects.find(item => item.id === id);
+    if (!p) return;
+    const { views, engagement, explored } = effectiveStats(p);
+    document.querySelectorAll(`.project-card[data-id="${CSS.escape(id)}"] .project-stats`).forEach(el => {
+      el.classList.toggle('is-explored', explored);
+      const vEl = el.querySelector('[data-stat="views"]');
+      const eEl = el.querySelector('[data-stat="engagement"]');
+      const mEl = el.querySelector('.project-stat-meter > span');
+      if (vEl) vEl.textContent = formatViews(views);
+      if (eEl) eEl.textContent = `${engagement}%`;
+      if (mEl) mEl.style.transform = `scaleX(${(engagement / 100).toFixed(2)})`;
+    });
+  };
+  const recordProjectActivity = (id, kind = 'view') => {
+    if (!id) return;
+    const all = readActivity();
+    const cur = all[id] || { views: 0, played: false, read: false };
+    if (kind === 'view') cur.views += 1;
+    if (kind === 'play') cur.played = true;
+    if (kind === 'read') cur.read = true;
+    all[id] = cur;
+    writeActivity(all);
+    syncCardStats(id);
+  };
+
   function card(p) {
-    return `<article class="project-card" data-discipline="${discipline(p)}" data-id="${escape(p.id)}"${p.badge ? ` data-badge="${escape(p.badge)}"` : ''}><button class="project-image" data-project="${escape(p.id)}"${p.video?' data-play="true"':''} aria-label="${p.video?'Watch':'Explore'} ${escape(p.title)}">${projectBadge(p.badge)}<img src="${escape(safeURL(p.image))}" alt="${escape(p.title)} thumbnail" loading="lazy" width="640" height="360" referrerpolicy="no-referrer">${p.video?'<span class="play-badge" aria-hidden="true">&#9654;</span><span class="play-label">Watch reel</span>':'<span class="play-label">View details</span>'}</button><div class="project-copy"><p class="eyebrow">${escape(p.category)}</p><h3><button data-project="${escape(p.id)}">${escape(p.title)}</button></h3><p>${escape(p.description || 'Project footage and a closer look at the experience.')}</p><a class="text-link" href="work-${escape(p.id)}.html" data-project="${escape(p.id)}">Project details <span aria-hidden="true">&#8599;</span></a></div></article>`;
+    return `<article class="project-card" data-discipline="${discipline(p)}" data-id="${escape(p.id)}"${p.badge ? ` data-badge="${escape(p.badge)}"` : ''}><button class="project-image" data-project="${escape(p.id)}"${p.video?' data-play="true"':''} aria-label="${p.video?'Watch':'Explore'} ${escape(p.title)}">${projectBadge(p.badge)}<img src="${escape(safeURL(p.image))}" alt="${escape(p.title)} thumbnail" loading="lazy" width="640" height="360" referrerpolicy="no-referrer">${p.video?'<span class="play-badge" aria-hidden="true">&#9654;</span><span class="play-label">Watch reel</span>':'<span class="play-label">View details</span>'}</button><div class="project-copy"><p class="eyebrow">${escape(p.category)}</p><h3><button data-project="${escape(p.id)}">${escape(p.title)}</button></h3><p>${escape(p.description || 'Project footage and a closer look at the experience.')}</p>${statsMarkup(p)}<a class="text-link" href="work-${escape(p.id)}.html" data-project="${escape(p.id)}">Project details <span aria-hidden="true">&#8599;</span></a></div></article>`;
   }
 
   const reloading = performance.getEntriesByType('navigation')[0]?.type === 'reload';
@@ -993,9 +1050,11 @@
     if (!bar || !copy || !window.ScrollProgress?.computeDescriptionProgress) return;
     const fill = bar.querySelector('.description-progress-fill');
     const pct = bar.querySelector('.description-progress-pct');
-    let frame = 0;
+    const detailId = location.pathname.match(/work-([a-zA-Z0-9_-]+)\.html$/)?.[1] || '';
+    let frame = 0, readRecorded = false;
 
     bar.hidden = false;
+    if (detailId) recordProjectActivity(detailId, 'view');
 
     const update = () => {
       frame = 0;
@@ -1014,6 +1073,10 @@
       bar.setAttribute('aria-valuenow', String(percent));
       bar.setAttribute('aria-valuetext', `${percent}% read`);
       bar.classList.toggle('is-complete', percent >= 100);
+      if (detailId && !readRecorded && percent >= 65) {
+        readRecorded = true;
+        recordProjectActivity(detailId, 'read');
+      }
     };
 
     const schedule = () => {
@@ -1050,7 +1113,10 @@
     syncUI(initial);
     toggle?.addEventListener('click', () => {
       const next = root.dataset.theme === 'light' ? 'dark' : 'light';
-      try { localStorage.setItem('portfolio-theme', next); } catch {}
+      try {
+        localStorage.setItem('portfolio-theme', next);
+        localStorage.setItem('portfolio-theme-version', root.dataset.themeVersion || '1');
+      } catch {}
       syncUI(next);
       window.dispatchEvent(new Event('portfolio-theme-change'));
     });
@@ -1119,8 +1185,11 @@
     const badgeLabel = p.badge === 'featured' ? 'Featured' : p.badge === 'new' ? 'New' : '';
     $('#project-category').innerHTML = `${escape(p.category)}${badgeLabel ? ` <span class="detail-badge detail-badge--${escape(p.badge)}">${badgeLabel}</span>` : ''}`;
     const techItems = (p.technologies || '').split(',').map(t => t.trim()).filter(Boolean);
+    $('#project-detail').dataset.projectId = p.id;
     $('#project-detail').innerHTML = `<div class="detail-media">${media}</div><div class="detail-heading"><h2 id="project-title">${escape(p.title)}</h2>${link && link !== video && !youtubeID(link) ? `<a class="button secondary" href="${escape(link)}" target="_blank" rel="noopener">Project page &#8599;</a>` : ''}</div><p class="detail-description">${escape(p.description || 'Explore the project footage for a closer look at this experience.')}</p>${p.contributions ? `<h3 class="detail-label">My Contributions</h3><p class="detail-description">${escape(p.contributions)}</p>` : ''}${techItems.length ? `<h3 class="detail-label">Technologies</h3><p class="detail-tech-line">${escape(techItems.join(' · '))}</p>` : ''}`;
     if (p.studyFocus) $('#project-detail').insertAdjacentHTML('beforeend', '<p class="detail-study-cta"><a class="button secondary" href="work-' + escape(p.id) + '.html">Read the full case study &#8599;</a></p>');
+    recordProjectActivity(p.id, 'view');
+    if (autoplay) recordProjectActivity(p.id, 'play');
     $('#project-dialog').showModal();
     $('#project-dialog').scrollTop = 0;
     if (autoplay && yt) playEmbedded(yt);
@@ -1134,11 +1203,16 @@
       if (p) { e.preventDefault(); openProject(p, a.dataset.play === 'true'); }
     }
     const play = e.target.closest('[data-youtube]');
-    if (play) { e.preventDefault(); playEmbedded(play.dataset.youtube, play.closest('.detail-media, .project-page-media')); }
+    if (play) {
+      e.preventDefault();
+      const activeId = $('#project-detail')?.dataset.projectId || location.pathname.match(/work-([a-zA-Z0-9_-]+)\.html$/)?.[1];
+      if (activeId) recordProjectActivity(activeId, 'play');
+      playEmbedded(play.dataset.youtube, play.closest('.detail-media, .project-page-media'));
+    }
   });
 
   $('#close-project')?.addEventListener('click', () => $('#project-dialog').close());
-  $('#project-dialog')?.addEventListener('close', () => { $('#project-detail').innerHTML = ''; });
+  $('#project-dialog')?.addEventListener('close', () => { $('#project-detail').innerHTML = ''; delete $('#project-detail').dataset.projectId; });
 
   if ($('#copy-email')) $('#copy-email').hidden = false;
   $('#copy-email')?.addEventListener('click', async () => {
@@ -1158,6 +1232,7 @@
 
   try {
     projects = JSON.parse($('#portfolio-data').textContent);
+    projects.forEach(p => syncCardStats(p.id));
     initSpotlight();
     if ($('.portfolio-toolbar')) $('.portfolio-toolbar').hidden = false;
     render(false, true);

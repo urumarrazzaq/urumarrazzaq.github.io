@@ -71,15 +71,62 @@ test('site.theme validates dark/light default theme and propagates into generate
   assert.equal(validateContent(source).site.theme, 'dark');
 
   source.site.theme = 'LIGHT';
+  source.site.themePreset = 'COBALT';
+  source.site.themeVersion = 3;
   const lightContent = validateContent(source);
   assert.equal(lightContent.site.theme, 'light');
+  assert.equal(lightContent.site.themePreset, 'cobalt');
+  assert.equal(lightContent.site.themeVersion, 3);
 
   const files = renderFiles(lightContent);
-  assert.match(files['index.html'], /<html lang="en" data-theme="light">/);
+  assert.match(files['index.html'], /<html lang="en" data-theme="light" data-accent="cobalt" data-theme-version="3">/);
   assert.match(files['index.html'], /<meta name="theme-color" content="#F6F4EE">/);
 
   const bad = structuredClone(source);
   bad.site.theme = 'neon';
   assert.throws(() => validateContent(bad), /dark or light default theme/);
+
+  const badPreset = structuredClone(source);
+  badPreset.site.themePreset = 'rainbow';
+  assert.throws(() => validateContent(badPreset), /supported color preset/);
+});
+
+test('project cards render views and engagement stats and validate bounds', () => {
+  const source = JSON.parse(fs.readFileSync(path.join(root, 'assets/data/content.json'), 'utf8'));
+  const clean = validateContent(source);
+  assert.ok(Number.isInteger(clean.projects[0].views) && clean.projects[0].views > 0);
+  assert.ok(clean.projects[0].engagement >= 0 && clean.projects[0].engagement <= 100);
+
+  const html = projectCard({
+    id: 'stats-demo',
+    title: 'Stats Demo',
+    category: 'Gameplay & System',
+    filter: 'gameplay',
+    views: 1540,
+    engagement: 92,
+    image: 'assets/img/portfolio/compressed/MaleStrom.png',
+    description: 'Testing stats display.'
+  });
+  assert.match(html, /class="project-stats"/);
+  assert.match(html, />1\.5k<\/span><span class="project-stat-label">views<\/span>/);
+  assert.match(html, />92%<\/span><span class="project-stat-label">engaged<\/span>/);
+
+  const badEng = structuredClone(source);
+  badEng.projects[0].engagement = 120;
+  assert.throws(() => validateContent(badEng), /engagement must be between 0 and 100/);
+});
+
+test('software engineering tools strip validates and renders requested tools', () => {
+  const source = JSON.parse(fs.readFileSync(path.join(root, 'assets/data/content.json'), 'utf8'));
+  const clean = validateContent(source);
+  for (const name of ['Figma', 'Blender', 'Node.js', 'Python', 'AWS', 'Firebase', 'SDK Integrations', 'Custom Tools & Pipelines', 'Research']) {
+    assert.ok(clean.about.tools.includes(name), `Expected tool ${name} in content.json`);
+  }
+  const files = renderFiles(clean);
+  assert.match(files['index.html'], /class="tools-strip"/);
+  assert.match(files['index.html'], /data-label="Figma"/);
+  assert.match(files['index.html'], /data-label="AWS"/);
+  assert.match(files['index.html'], /data-label="Firebase"/);
+  assert.match(files['about.html'], /data-label="SDK Integrations"/);
 });
 

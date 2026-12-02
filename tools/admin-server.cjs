@@ -63,6 +63,15 @@ function createPortfolioServer({root=path.resolve(__dirname,'..')}={}){
      try{
       const previous=await readContent();if(submitted.revision!==previous.revision)fail(409,'Content has changed since you opened it. Reload the dashboard before saving.');
       let content;try{content=validateContent(submitted.content);}catch(e){fail(400,e.message);}
+      const prevSite=previous.content?.site||{};
+      const prevTheme=(prevSite.theme||'dark').toLowerCase();
+      const prevPreset=(prevSite.themePreset||'vermilion').toLowerCase();
+      const prevVersion=Number.isInteger(Number(prevSite.themeVersion))&&Number(prevSite.themeVersion)>=1?Number(prevSite.themeVersion):1;
+      if(content.site.theme!==prevTheme||content.site.themePreset!==prevPreset){
+       content.site.themeVersion=Math.max(prevVersion+1,content.site.themeVersion);
+      }else{
+       content.site.themeVersion=Math.max(prevVersion,content.site.themeVersion);
+      }
       const files=[content.profile.image,content.profile.resume,...(content.profile.backgroundPoster?[content.profile.backgroundPoster]:[]),...content.fabListings.map(item=>item.image).filter(Boolean),...content.projects.flatMap(p=>[...(p.image.startsWith('assets/')?[p.image]:[]),...(p.video.startsWith('assets/')?[p.video]:[])])];
       for(const file of new Set(files)){try{const real=await fs.realpath(path.join(root,file));if(!real.startsWith(root+path.sep)||!(await fs.stat(real)).isFile())throw Error();}catch{fail(400,`File not found in this repository: ${file}. Upload it or choose an existing file before saving.`);}}
       const raw=JSON.stringify(content,null,2)+'\n',pages=renderFiles(content);
@@ -70,7 +79,7 @@ function createPortfolioServer({root=path.resolve(__dirname,'..')}={}){
       await atomic(contentFile,raw);
       for(const [name,html] of Object.entries(pages))await atomic(path.join(root,name),html);
       await pruneGenerated(root,pages);
-      return json(res,200,{ok:true,revision:digest(raw)});
+      return json(res,200,{ok:true,revision:digest(raw),site:content.site});
      }finally{writing=false;}
     }
     if(route==='/api/upload'&&req.method==='POST'){
