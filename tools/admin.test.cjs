@@ -123,3 +123,62 @@ test('both layouts are generated and hidden sections disappear from each',async(
  assert.match(gallery,/<button id="fab-load-more"/);
  assert.match(gallery,/<script type="application\/json" id="fab-data">/);
 });
+
+test('project health tracks engagement beacons and clears telemetry cleanly',async t=>{
+ const fixture=await fs.mkdtemp(path.join(projectRoot,'artifacts/health-test-'));
+ await fs.mkdir(path.join(fixture,'assets/data'),{recursive:true});
+ const initial=JSON.parse(await fs.readFile(path.join(projectRoot,'assets/data/content.json'),'utf8'));
+ initial.projects=initial.projects.slice(0,2);
+ await fs.writeFile(path.join(fixture,'assets/data/content.json'),JSON.stringify(initial,null,2)+'\n');
+ const server=createPortfolioServer({root:fixture});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(async()=>{await new Promise(resolve=>server.close(resolve));await fs.rm(fixture,{recursive:true,force:true});});
+ const base=`http://127.0.0.1:${server.address().port}`;
+ const firstId=initial.projects[0].id;
+ const beacon=(payload,origin=base)=>fetch(base+'/api/metrics',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(payload)});
+
+ assert.equal((await fetch(base+'/api/metrics')).status,401);
+ assert.equal((await beacon({projectId:firstId,event:'open'},'https://attacker.example')).status,403);
+ assert.equal((await beacon({projectId:'nonexistent-id',event:'open'})).status,404);
+ assert.equal((await beacon({projectId:firstId,event:'hacked_event'})).status,400);
+ assert.equal((await beacon({projectId:firstId,event:'dwell',dwellMs:99999999})).status,400);
+
+ assert.equal((await beacon({projectId:firstId,event:'impression'})).status,202);
+ assert.equal((await beacon({projectId:firstId,event:'impression'})).status,202);
+ assert.equal((await beacon({projectId:firstId,event:'open'})).status,202);
+ assert.equal((await beacon({projectId:firstId,event:'link_click'})).status,202);
+ assert.equal((await beacon({projectId:firstId,event:'video_play'})).status,202);
+ assert.equal((await beacon({projectId:firstId,event:'read_complete'})).status,202);
+ assert.equal((await beacon({projectId:firstId,event:'dwell',dwellMs:12500})).status,202);
+ assert.equal((await beacon({projectId:firstId,event:'dwell',dwellMs:7500})).status,202);
+
+ assert.equal((await fetch(base+'/api/setup',{method:'POST',headers:{Origin:base,'X-Portfolio-Request':'1','Content-Type':'application/json'},body:JSON.stringify({password:'test-password-long-enough'})})).status,201);
+ const login=await fetch(base+'/api/login',{method:'POST',headers:{Origin:base,'X-Portfolio-Request':'1','Content-Type':'application/json'},body:JSON.stringify({password:'test-password-long-enough'})});
+ assert.equal(login.status,200);
+ const cookie=login.headers.get('set-cookie').split(';')[0];
+ const csrf=(await login.json()).csrf;
+
+ assert.equal((await fetch(base+'/api/metrics',{method:'DELETE',headers:{Origin:base,'X-Portfolio-Request':'1','X-CSRF-Token':'bad',Cookie:cookie}})).status,403);
+
+ const res=await fetch(base+'/api/metrics',{headers:{Cookie:cookie}});
+ assert.equal(res.status,200);
+ const data=await res.json();
+ const row=data.projects.find(p=>p.id===firstId);
+ assert.equal(row.impressions,2);
+ assert.equal(row.opens,1);
+ assert.equal(row.linkClicks,1);
+ assert.equal(row.videoPlays,1);
+ assert.equal(row.readCompletions,1);
+ assert.equal(row.dwellSessions,2);
+ assert.equal(row.avgDwellMs,10000);
+ assert.equal(row.linkCtrPct,50);
+ assert.equal(data.summary.trackedProjects,1);
+ assert.equal(data.summary.avgDwellMs,10000);
+ assert.equal(data.summary.overallCtrPct,50);
+
+ const cleared=await fetch(base+'/api/metrics',{method:'DELETE',headers:{Origin:base,'X-Portfolio-Request':'1','X-CSRF-Token':csrf,Cookie:cookie}});
+ assert.equal(cleared.status,200);
+ const after=await (await fetch(base+'/api/metrics',{headers:{Cookie:cookie}})).json();
+ assert.equal(after.summary.trackedProjects,0);
+ assert.equal(after.projects[0].opens,0);
+});
+

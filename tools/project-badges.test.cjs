@@ -52,6 +52,8 @@ test('generated index.html includes featured/new project badges, light/dark them
   assert.match(index, /project-badge--featured/);
   assert.match(index, /project-badge--new/);
   assert.match(index, /id="theme-toggle"/);
+  assert.match(index, /id="start-conversation"/);
+  assert.match(index, /id="contact-dialog"/);
   assert.match(index, /data-theme="dark"/);
   assert.match(index, /assets\/vendor\/gsap\/gsap\.min\.js/);
   assert.match(index, /assets\/vendor\/gsap\/ScrollTrigger\.min\.js/);
@@ -108,8 +110,8 @@ test('project cards render views and engagement stats and validate bounds', () =
     description: 'Testing stats display.'
   });
   assert.match(html, /class="project-stats"/);
-  assert.match(html, />1\.5k<\/span><span class="project-stat-label">views<\/span>/);
-  assert.match(html, />92%<\/span><span class="project-stat-label">engaged<\/span>/);
+  assert.match(html, />1\.5k<\/span>\s*<span class="project-stat-label">views<\/span>/);
+  assert.match(html, />92%<\/span>\s*<span class="project-stat-label">engaged<\/span>/);
 
   const badEng = structuredClone(source);
   badEng.projects[0].engagement = 120;

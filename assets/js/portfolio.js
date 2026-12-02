@@ -326,7 +326,7 @@
   };
   const statsMarkup = p => {
     const { views, engagement, explored } = effectiveStats(p);
-    return `<div class="project-stats${explored ? ' is-explored' : ''}" aria-label="Project engagement stats"><span class="project-stat"><svg class="project-stat-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.7"/></svg><span class="project-stat-num" data-stat="views">${formatViews(views)}</span><span class="project-stat-label">views</span></span><span class="project-stat-sep" aria-hidden="true">&middot;</span><span class="project-stat project-stat--engagement"><span class="project-stat-num" data-stat="engagement">${engagement}%</span><span class="project-stat-label">engaged</span><span class="project-stat-meter" aria-hidden="true"><span style="transform:scaleX(${(engagement / 100).toFixed(2)})"></span></span></span></div>`;
+    return `<div class="project-stats${explored ? ' is-explored' : ''}" aria-label="Project engagement stats"><span class="project-stat"><svg class="project-stat-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.7"/></svg> <span class="project-stat-num" data-stat="views">${formatViews(views)}</span> <span class="project-stat-label">views</span></span> <span class="project-stat-sep" aria-hidden="true">&middot;</span> <span class="project-stat project-stat--engagement"><span class="project-stat-num" data-stat="engagement">${engagement}%</span> <span class="project-stat-label">engaged</span><span class="project-stat-meter" aria-hidden="true"><span style="transform:scaleX(${(engagement / 100).toFixed(2)})"></span></span></span></div>`;
   };
   const syncCardStats = id => {
     const p = projects.find(item => item.id === id);
@@ -342,13 +342,88 @@
       if (mEl) mEl.style.transform = `scaleX(${(engagement / 100).toFixed(2)})`;
     });
   };
+  const seenImpressions = new Set(), seenPlays = new Set(), seenReads = new Set();
+  const canSendTelemetry = () => /^https?:$/.test(location.protocol) && !/github\.io$/i.test(location.hostname);
+  const emitHealthMetric = (projectId, event, extra = {}, preferBeacon = false) => {
+    if (!projectId || !event || !canSendTelemetry()) return;
+    const payload = JSON.stringify({ projectId, event, ...extra });
+    if (preferBeacon && navigator.sendBeacon) {
+      try {
+        if (navigator.sendBeacon('/api/metrics', new Blob([payload], { type: 'application/json' }))) return;
+      } catch {}
+    }
+    fetch('/api/metrics', {
+      method: 'POST',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json', 'X-Portfolio-Request': '1' },
+      body: payload
+    }).catch(() => {});
+  };
+  let dwellId = '', dwellStart = 0, dwellAccum = 0;
+  const pauseDwell = () => {
+    if (dwellId && dwellStart) {
+      dwellAccum += Math.max(0, performance.now() - dwellStart);
+      dwellStart = 0;
+    }
+  };
+  const startDwell = id => {
+    if (!id) return;
+    if (dwellId && dwellId !== id) flushDwell(false);
+    dwellId = id;
+    dwellAccum = 0;
+    dwellStart = document.hidden ? 0 : performance.now();
+  };
+  const flushDwell = (preferBeacon = false) => {
+    if (!dwellId) return;
+    pauseDwell();
+    const elapsed = Math.round(dwellAccum);
+    const id = dwellId;
+    dwellId = '';
+    dwellStart = 0;
+    dwellAccum = 0;
+    if (elapsed >= 300) emitHealthMetric(id, 'dwell', { dwellMs: Math.min(elapsed, 3600000) }, preferBeacon);
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) pauseDwell();
+    else if (dwellId && !dwellStart) dwellStart = performance.now();
+  });
+  addEventListener('pagehide', () => flushDwell(true));
+  const impressionObserver = window.IntersectionObserver ? new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      const id = entry.target.dataset.id;
+      impressionObserver.unobserve(entry.target);
+      if (id && !seenImpressions.has(id)) {
+        seenImpressions.add(id);
+        emitHealthMetric(id, 'impression');
+      }
+    }
+  }, { threshold: 0.45 }) : null;
+  const observeImpressions = list => {
+    if (!impressionObserver) return;
+    list.forEach(cardEl => {
+      if (cardEl?.dataset?.id && !seenImpressions.has(cardEl.dataset.id)) impressionObserver.observe(cardEl);
+    });
+  };
   const recordProjectActivity = (id, kind = 'view') => {
     if (!id) return;
     const all = readActivity();
     const cur = all[id] || { views: 0, played: false, read: false };
     if (kind === 'view') cur.views += 1;
-    if (kind === 'play') cur.played = true;
-    if (kind === 'read') cur.read = true;
+    if (kind === 'play') {
+      cur.played = true;
+      if (!seenPlays.has(id)) {
+        seenPlays.add(id);
+        emitHealthMetric(id, 'video_play');
+      }
+    }
+    if (kind === 'read') {
+      cur.read = true;
+      if (!seenReads.has(id)) {
+        seenReads.add(id);
+        emitHealthMetric(id, 'read_complete');
+      }
+    }
     all[id] = cur;
     writeActivity(all);
     syncCardStats(id);
@@ -825,6 +900,7 @@
     $('#load-more').hidden = limit >= matches.length;
     $('#load-status').textContent = matches.length ? `${Math.max(0, matches.length - visible.length)} more ${filter === 'all' ? 'projects' : 'matching projects'}${visible.length === matches.length ? ' · You’ve reached the end' : ''}` : 'Clear your search to explore the portfolio.';
     if (animate || append) observeCards();
+    observeImpressions(nodes);
   }
 
   const topbar = $('.topbar');
@@ -1054,7 +1130,11 @@
     let frame = 0, readRecorded = false;
 
     bar.hidden = false;
-    if (detailId) recordProjectActivity(detailId, 'view');
+    if (detailId) {
+      recordProjectActivity(detailId, 'view');
+      emitHealthMetric(detailId, 'open');
+      startDwell(detailId);
+    }
 
     const update = () => {
       frame = 0;
@@ -1169,7 +1249,6 @@
     iframe.title = ($('#project-title')?.textContent || $('.project-page h1')?.textContent || 'Project') + ' — gameplay video';
     iframe.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
     iframe.referrerPolicy = 'strict-origin-when-cross-origin';
-    iframe.allowFullscreen = true;
     container.replaceChildren(iframe);
     iframe.focus();
   }
@@ -1190,6 +1269,8 @@
     if (p.studyFocus) $('#project-detail').insertAdjacentHTML('beforeend', '<p class="detail-study-cta"><a class="button secondary" href="work-' + escape(p.id) + '.html">Read the full case study &#8599;</a></p>');
     recordProjectActivity(p.id, 'view');
     if (autoplay) recordProjectActivity(p.id, 'play');
+    emitHealthMetric(p.id, 'open');
+    startDwell(p.id);
     $('#project-dialog').showModal();
     $('#project-dialog').scrollTop = 0;
     if (autoplay && yt) playEmbedded(yt);
@@ -1197,10 +1278,18 @@
   }
 
   document.addEventListener('click', e => {
+    const outboundLink = e.target.closest('#project-detail a[href], .project-facts a[target="_blank"], .spotlight-copy a.text-link');
+    if (outboundLink) {
+      const detailPid = $('#project-detail')?.dataset.projectId || location.pathname.match(/work-([a-zA-Z0-9_-]+)\.html$/)?.[1] || outboundLink.getAttribute('href')?.match(/work-([a-zA-Z0-9_-]+)\.html$/)?.[1];
+      if (detailPid) emitHealthMetric(detailPid, 'link_click', {}, true);
+    }
     const a = e.target.closest('[data-project]');
-    if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && e.button === 0) {
-      const p = projects.find(p => p.id === a.dataset.project);
-      if (p) { e.preventDefault(); openProject(p, a.dataset.play === 'true'); }
+    if (a) {
+      if (a.tagName === 'A') emitHealthMetric(a.dataset.project, 'link_click', {}, e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1);
+      if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && e.button === 0) {
+        const p = projects.find(p => p.id === a.dataset.project);
+        if (p) { e.preventDefault(); openProject(p, a.dataset.play === 'true'); }
+      }
     }
     const play = e.target.closest('[data-youtube]');
     if (play) {
@@ -1212,7 +1301,7 @@
   });
 
   $('#close-project')?.addEventListener('click', () => $('#project-dialog').close());
-  $('#project-dialog')?.addEventListener('close', () => { $('#project-detail').innerHTML = ''; delete $('#project-detail').dataset.projectId; });
+  $('#project-dialog')?.addEventListener('close', () => { flushDwell(false); $('#project-detail').innerHTML = ''; delete $('#project-detail').dataset.projectId; });
 
   if ($('#copy-email')) $('#copy-email').hidden = false;
   $('#copy-email')?.addEventListener('click', async () => {
@@ -1229,6 +1318,59 @@
       getSelection().addRange(range);
     }
   });
+
+  const contactDialog = $('#contact-dialog');
+  const startConversationBtn = $('#start-conversation');
+  if (contactDialog && startConversationBtn) {
+    const recipient = startConversationBtn.dataset.email || $('.email-address')?.textContent?.trim() || '';
+    const nameInput = $('#contact-name');
+    const subjectInput = $('#contact-subject');
+    const bodyInput = $('#contact-body');
+    const gmailLink = $('#contact-gmail');
+    const mailtoLink = $('#contact-mailto');
+    const copyBtn = $('#contact-copy');
+    const feedback = $('#contact-feedback');
+    const syncContactLinks = () => {
+      const sender = (nameInput?.value || '').trim();
+      const subject = (subjectInput?.value || '').trim() || (sender ? `Portfolio inquiry from ${sender}` : 'Portfolio inquiry');
+      const rawBody = (bodyInput?.value || '').trim();
+      const body = sender && rawBody ? `${rawBody}\n\n— ${sender}` : sender && !rawBody ? `Hi,\n\nI'd like to discuss a project.\n\n— ${sender}` : rawBody;
+      if (gmailLink) {
+        const params = new URLSearchParams({ view: 'cm', fs: '1', to: recipient, su: subject });
+        if (body) params.set('body', body);
+        gmailLink.href = `https://mail.google.com/mail/?${params.toString()}`;
+      }
+      if (mailtoLink) {
+        const mailParams = new URLSearchParams({ subject });
+        if (body) mailParams.set('body', body);
+        mailtoLink.href = `mailto:${recipient}?${mailParams.toString()}`;
+      }
+      return { subject, body };
+    };
+    syncContactLinks();
+    [nameInput, subjectInput, bodyInput].forEach(el => el?.addEventListener('input', syncContactLinks));
+    startConversationBtn.addEventListener('click', e => {
+      e.preventDefault();
+      if (feedback) feedback.textContent = '';
+      contactDialog.showModal();
+      nameInput?.focus();
+    });
+    $('#close-contact')?.addEventListener('click', () => contactDialog.close());
+    contactDialog.addEventListener('click', e => {
+      if (e.target === contactDialog) contactDialog.close();
+    });
+    copyBtn?.addEventListener('click', async () => {
+      const { subject, body } = syncContactLinks();
+      const formatted = body ? `To: ${recipient}\nSubject: ${subject}\n\n${body}` : recipient;
+      try {
+        await navigator.clipboard.writeText(formatted);
+        if (feedback) feedback.textContent = body ? 'Email and drafted message copied to clipboard ✓' : `Copied ${recipient} to clipboard ✓`;
+        $('#announcement').textContent = 'Contact details copied';
+      } catch {
+        if (feedback) feedback.textContent = `Copy directly: ${recipient}`;
+      }
+    });
+  }
 
   try {
     projects = JSON.parse($('#portfolio-data').textContent);

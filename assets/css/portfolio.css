@@ -68,7 +68,7 @@ html[data-theme="light"] {
   --nav-active-ink: #F6F4EE;
   --hero-grid-line: rgba(18, 18, 17, 0.045);
   --hero-ambient-opacity: 0.08;
-  --hero-video-opacity: 0.12;
+  --hero-video-opacity: 0.11;
   --hero-text-shadow: 0 1px 2px rgba(246, 244, 238, 0.9), 0 2px 10px rgba(246, 244, 238, 0.72);
   --card-shadow: rgba(18, 18, 17, 0.1);
 }
@@ -889,6 +889,19 @@ section.scroll-reveal.is-revealed > *:not(#project-grid) {
   opacity: var(--hero-video-opacity);
 }
 
+html[data-theme="light"] .hero-ambient,
+html[data-theme="light"] .hero-media-bg {
+  -webkit-mask-image: linear-gradient(105deg, transparent 34%, rgba(0, 0, 0, 0.35) 62%, rgba(0, 0, 0, 0.85) 100%);
+  mask-image: linear-gradient(105deg, transparent 34%, rgba(0, 0, 0, 0.35) 62%, rgba(0, 0, 0, 0.85) 100%);
+  mix-blend-mode: multiply;
+}
+
+html[data-theme="light"] .hero-ambient img,
+html[data-theme="light"] .hero-media-bg video,
+html[data-theme="light"] .hero-media-bg #hero-youtube {
+  filter: grayscale(100%) contrast(1.15) brightness(1.06);
+}
+
 .hero-terrain {
   position: absolute;
   inset: 0;
@@ -1645,9 +1658,9 @@ body.restored-page .headline-line {
 .tool-badge[data-tool="blender"] .c2,
 .tool-badge[data-tool="sdk"] .c3 { fill: var(--bg-elevated); }
 
-.tool-badge[data-tool="unreal"]:is(:hover, :focus-visible) .c1 { fill: #0EA5E9; opacity: 0.18; }
-.tool-badge[data-tool="unreal"]:is(:hover, :focus-visible) .c2 { fill: #0EA5E9; }
-.tool-badge[data-tool="unreal"]:is(:hover, :focus-visible) .c3 { fill: var(--ink); }
+.tool-badge[data-tool="unreal"]:is(:hover, :focus-visible) .c1 { fill: #0E1128; opacity: 1; }
+.tool-badge[data-tool="unreal"]:is(:hover, :focus-visible) .c2 { stroke: #FFFFFF; opacity: 1; }
+.tool-badge[data-tool="unreal"]:is(:hover, :focus-visible) .c3 { fill: #FFFFFF; }
 
 .tool-badge[data-tool="cpp"]:is(:hover, :focus-visible) .c1 { fill: #659AD2; opacity: 1; }
 .tool-badge[data-tool="cpp"]:is(:hover, :focus-visible) .c2 { fill: #00599C; opacity: 1; }
@@ -2677,6 +2690,38 @@ dialog::backdrop {
   transition: transform 0.2s var(--ease), background-color 0.2s var(--ease);
 }
 .dialog-header button:hover { border-color: var(--ink); background: var(--surface-alt); transform: rotate(90deg); }
+
+.contact-dialog { width: min(620px, 94vw); }
+.contact-dialog h2 { margin: 0 0 8px; font-size: clamp(1.6rem, 2.8vw, 2.2rem); color: var(--ink); }
+.contact-dialog h2 span { color: var(--accent-light); }
+.contact-dialog-lead { margin: 0 0 20px; font-size: 14.5px; color: var(--muted); line-height: 1.6; }
+.contact-form { display: flex; flex-direction: column; gap: 14px; }
+.contact-form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.contact-form label { display: flex; flex-direction: column; gap: 6px; }
+.contact-form label > span { font-size: 12px; font-weight: 600; color: var(--ink); letter-spacing: 0.02em; }
+.contact-form input, .contact-form textarea {
+  width: 100%;
+  padding: 11px 14px;
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  font: inherit;
+  font-size: 14px;
+  transition: border-color 0.18s var(--ease), box-shadow 0.18s var(--ease);
+}
+.contact-form input:focus, .contact-form textarea:focus {
+  outline: none;
+  border-color: var(--accent-btn-bg);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.18);
+}
+.contact-form textarea { resize: vertical; min-height: 104px; }
+.contact-dialog-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+.contact-dialog-actions .button { min-height: 42px; padding: 10px 18px; font-size: 13.5px; }
+.contact-feedback { min-height: 20px; margin: 0; font-size: 13px; font-weight: 600; color: var(--accent-light); }
+.contact-direct-line { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+.contact-direct-line a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 640px) { .contact-form-row { grid-template-columns: 1fr; } }
 
 .detail-media { width: 100%; aspect-ratio: 16 / 9; background: var(--obsidian); border-radius: 10px; overflow: hidden; }
 .detail-media img, .detail-media iframe, .detail-media video { display: block; width: 100%; height: 100%; border: 0; object-fit: contain; }

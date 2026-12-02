@@ -14,9 +14,11 @@ async function body(req,limit=1024*1024){let size=0;const chunks=[];for await(co
 async function atomic(file,data){await fs.mkdir(path.dirname(file),{recursive:true});const tmp=file+'.'+crypto.randomUUID()+'.tmp';try{await fs.writeFile(tmp,data,{mode:0o600});await fs.rename(tmp,file);}finally{await fs.rm(tmp,{force:true}).catch(()=>{});}}
 function fileType(bytes){if(bytes.length<16)return null;if(bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))&&bytes.subarray(12,16).toString()==='IHDR')return 'png';if(bytes[0]===255&&bytes[1]===216&&bytes[2]===255)return 'jpg';if(bytes.subarray(0,4).toString()==='RIFF'&&bytes.subarray(8,12).toString()==='WEBP')return 'webp';if(['GIF87a','GIF89a'].includes(bytes.subarray(0,6).toString()))return 'gif';if(bytes.subarray(0,5).toString()==='%PDF-')return 'pdf';if(bytes.subarray(4,8).toString()==='ftyp')return 'mp4';if(bytes.subarray(0,4).equals(Buffer.from([26,69,223,163])))return 'webm';return null;}
 function createPortfolioServer({root=path.resolve(__dirname,'..')}={}){
- const contentFile=path.join(root,'assets/data/content.json'),privateRoot=path.join(root,'.local'),authFile=path.join(privateRoot,'admin-auth.json');
- const sessions=new Map();let failures=0,blockedUntil=0,passwordBusy=false,writing=false;
+ const contentFile=path.join(root,'assets/data/content.json'),privateRoot=path.join(root,'.local'),authFile=path.join(privateRoot,'admin-auth.json'),healthFile=path.join(privateRoot,'project-health.json');
+ const sessions=new Map();let failures=0,blockedUntil=0,passwordBusy=false,writing=false,writingHealth=false;
+ const ALLOWED_METRIC_EVENTS=new Set(['impression','open','link_click','video_play','read_complete','dwell']);
  async function readContent(){const raw=await fs.readFile(contentFile,'utf8');return {content:JSON.parse(raw),revision:digest(raw)};}
+ async function readHealth(){try{const parsed=JSON.parse(await fs.readFile(healthFile,'utf8'));return parsed&&typeof parsed==='object'&&parsed.projects&&typeof parsed.projects==='object'?parsed:{projects:{},updatedAt:null};}catch(e){if(e.code==='ENOENT')return {projects:{},updatedAt:null};throw e;}}
  async function auth(){try{return JSON.parse(await fs.readFile(authFile,'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}}
  function json(res,status,value){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(value));}
  const server=http.createServer(async(req,res)=>{
@@ -31,10 +33,58 @@ function createPortfolioServer({root=path.resolve(__dirname,'..')}={}){
     const rawCookie=(req.headers.cookie||'').match(/(?:^|;\s*)portfolio_session=([a-f0-9]{64})(?:;|$)/)?.[1];
     const key=rawCookie?digest(rawCookie):null;let session=key?sessions.get(key):null;
     if(session&&session.expires<Date.now()){sessions.delete(key);session=null;}
+    const isPublicMetricBeacon=route==='/api/metrics'&&req.method==='POST';
     if(req.method!=='GET'){
      const allowedOrigins=[`http://${req.headers.host}`,`https://${req.headers.host}`];
-     if(!allowedOrigins.includes(req.headers.origin)||req.headers['x-portfolio-request']!=='1')fail(403,'This request must originate from the local dashboard.');
-     if(session&&req.headers['x-csrf-token']!==session.csrf)fail(403,'Your session token is missing. Sign in again.');
+     if(isPublicMetricBeacon){
+      const originOk=!req.headers.origin||allowedOrigins.includes(req.headers.origin);
+      const refererOk=!req.headers.referer||allowedOrigins.some(o=>req.headers.referer.startsWith(o+'/'));
+      if(!originOk||!refererOk)fail(403,'Invalid telemetry origin.');
+     }else{
+      if(!allowedOrigins.includes(req.headers.origin)||req.headers['x-portfolio-request']!=='1')fail(403,'This request must originate from the local dashboard.');
+      if(session&&req.headers['x-csrf-token']!==session.csrf)fail(403,'Your session token is missing. Sign in again.');
+     }
+    }
+    if(isPublicMetricBeacon){
+     const payload=await body(req,16384);
+     if(!payload||typeof payload!=='object'||Array.isArray(payload))fail(400,'Invalid telemetry payload.');
+     const projectId=typeof payload.projectId==='string'?payload.projectId.trim():'';
+     const event=typeof payload.event==='string'?payload.event.trim():'';
+     if(!/^[a-zA-Z0-9_-]{1,100}$/.test(projectId)||!ALLOWED_METRIC_EVENTS.has(event))fail(400,'Unsupported telemetry event.');
+     let dwellMs=0;
+     if(event==='dwell'){
+      dwellMs=Number(payload.dwellMs);
+      if(!Number.isFinite(dwellMs)||dwellMs<0||dwellMs>3600000)fail(400,'Invalid dwell duration.');
+      dwellMs=Math.round(dwellMs);
+     }
+     const {content}=await readContent();
+     if(!Array.isArray(content.projects)||!content.projects.some(p=>p.id===projectId))fail(404,'Unknown project.');
+     while(writingHealth)await new Promise(r=>setTimeout(r,10));
+     writingHealth=true;
+     try{
+      const health=await readHealth();
+      const prev=Object.hasOwn(health.projects,projectId)?health.projects[projectId]:{};
+      const next={
+       impressions:Number(prev.impressions||0),
+       opens:Number(prev.opens||0),
+       linkClicks:Number(prev.linkClicks||0),
+       videoPlays:Number(prev.videoPlays||0),
+       readCompletions:Number(prev.readCompletions||0),
+       totalDwellMs:Number(prev.totalDwellMs||0),
+       dwellSessions:Number(prev.dwellSessions||0),
+       lastEventAt:new Date().toISOString()
+      };
+      if(event==='impression')next.impressions+=1;
+      if(event==='open')next.opens+=1;
+      if(event==='link_click')next.linkClicks+=1;
+      if(event==='video_play')next.videoPlays+=1;
+      if(event==='read_complete')next.readCompletions+=1;
+      if(event==='dwell'&&dwellMs>=300){next.totalDwellMs+=dwellMs;next.dwellSessions+=1;}
+      health.projects[projectId]=next;
+      health.updatedAt=next.lastEventAt;
+      await atomic(healthFile,JSON.stringify(health,null,2)+'\n');
+     }finally{writingHealth=false;}
+     return json(res,202,{ok:true});
     }
     if(route==='/api/session'&&req.method==='GET')return json(res,200,{authenticated:!!session,setupRequired:!(await auth()),csrf:session?.csrf});
     if(route==='/api/setup'&&req.method==='POST'){
@@ -58,6 +108,46 @@ function createPortfolioServer({root=path.resolve(__dirname,'..')}={}){
     if(!session)fail(401,'Please sign in to manage your portfolio.');
     if(route==='/api/logout'&&req.method==='POST'){sessions.delete(key);const isHttps=req.headers['x-forwarded-proto']==='https'||req.socket.encrypted;const sameSite=isHttps?'SameSite=None; Secure':'SameSite=Strict';res.setHeader('Set-Cookie',`portfolio_session=; HttpOnly; ${sameSite}; Path=/api; Max-Age=0`);return json(res,200,{ok:true});}
     if(route==='/api/content'&&req.method==='GET')return json(res,200,await readContent());
+    if(route==='/api/metrics'&&req.method==='GET'){
+     const [{content},health]=await Promise.all([readContent(),readHealth()]);
+     const rows=(content.projects||[]).map((p,index)=>{
+      const raw=Object.hasOwn(health.projects,p.id)?health.projects[p.id]:{};
+      const impressions=Number(raw.impressions||0);
+      const opens=Number(raw.opens||0);
+      const linkClicks=Number(raw.linkClicks||0);
+      const videoPlays=Number(raw.videoPlays||0);
+      const readCompletions=Number(raw.readCompletions||0);
+      const totalDwellMs=Number(raw.totalDwellMs||0);
+      const dwellSessions=Number(raw.dwellSessions||0);
+      const avgDwellMs=dwellSessions>0?Math.round(totalDwellMs/dwellSessions):0;
+      const ctrBase=Math.max(impressions,opens);
+      const linkCtrPct=ctrBase>0?Math.min(100,Number(((linkClicks/ctrBase)*100).toFixed(1))):0;
+      return {index,id:p.id,title:p.title,category:p.category,image:p.image,badge:p.badge||'',hasVideo:!!p.video,hasExternalLink:!!p.link,baselineViews:Number(p.views||0),baselineEngagement:Number(p.engagement||0),impressions,opens,linkClicks,ctrBase,linkCtrPct,videoPlays,readCompletions,totalDwellMs,dwellSessions,avgDwellMs,lastEventAt:raw.lastEventAt||null};
+     });
+     const totalImpressions=rows.reduce((s,r)=>s+r.impressions,0);
+     const totalOpens=rows.reduce((s,r)=>s+r.opens,0);
+     const totalLinkClicks=rows.reduce((s,r)=>s+r.linkClicks,0);
+     const totalDwellMs=rows.reduce((s,r)=>s+r.totalDwellMs,0);
+     const totalDwellSessions=rows.reduce((s,r)=>s+r.dwellSessions,0);
+     const totalCtrBase=rows.reduce((s,r)=>s+r.ctrBase,0);
+     const summary={
+      totalProjects:rows.length,
+      trackedProjects:rows.filter(r=>r.impressions>0||r.opens>0||r.linkClicks>0||r.dwellSessions>0).length,
+      totalImpressions,
+      totalOpens,
+      totalLinkClicks,
+      avgDwellMs:totalDwellSessions>0?Math.round(totalDwellMs/totalDwellSessions):0,
+      overallCtrPct:totalCtrBase>0?Math.min(100,Number(((totalLinkClicks/totalCtrBase)*100).toFixed(1))):0,
+      updatedAt:health.updatedAt||null
+     };
+     return json(res,200,{projects:rows,summary});
+    }
+    if(route==='/api/metrics'&&req.method==='DELETE'){
+     while(writingHealth)await new Promise(r=>setTimeout(r,10));
+     writingHealth=true;
+     try{await atomic(healthFile,JSON.stringify({projects:{},updatedAt:new Date().toISOString()},null,2)+'\n');}finally{writingHealth=false;}
+     return json(res,200,{ok:true});
+    }
     if(route==='/api/content'&&req.method==='PUT'){
      const submitted=await body(req,3*1024*1024);if(writing)fail(409,'A save is already in progress. Please try again.');writing=true;
      try{

@@ -65,3 +65,39 @@
 .tp-progress-track{flex:1;height:4px;border-radius:999px;background:var(--tp-elevated);overflow:hidden}
 .tp-progress-track span{display:block;width:68%;height:100%;background:var(--tp-btn)}
 @media(max-width:1050px){.theme-studio{grid-template-columns:1fr}.theme-preview-wrap{position:static}}
+/* Project Health Analytics Module */
+.health-summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:20px}
+.health-kpi{padding:18px 20px;background:#1a1b22;border:1px solid var(--border);border-radius:8px}
+.health-kpi-label{display:block;font-size:11px;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;margin-bottom:8px}
+.health-kpi strong{display:block;font-size:28px;font-weight:600;color:var(--gold);font-variant-numeric:tabular-nums;line-height:1.15}
+.health-kpi small{display:block;margin-top:6px;font-size:11px;color:#a6a1b0;font-variant-numeric:tabular-nums}
+.health-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+.health-filters{display:flex;flex-wrap:wrap;align-items:center;gap:10px;flex:1 1 380px}
+.health-filters input[type="search"]{max-width:240px;padding:9px 12px;font-size:12px}
+.health-filters select{width:auto;min-width:165px;padding:9px 12px;font-size:12px}
+.health-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.health-actions .secondary,.health-actions .danger{min-height:38px;padding:8px 14px;font-size:11px}
+.health-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:#111117}
+.health-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:12px}
+.health-table th{text-align:left;padding:11px 14px;font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);background:#161720;border-bottom:1px solid var(--border);white-space:nowrap}
+.health-table th.num,.health-table td.num{text-align:right}
+.health-table td{padding:10px 14px;border-bottom:1px solid var(--border);vertical-align:middle}
+.health-table tbody tr:last-child td{border-bottom:0}
+.health-table tbody tr:hover{background:#ffffff06}
+.health-project-cell{display:flex;align-items:center;gap:10px;min-width:210px}
+.health-project-cell img{width:46px;height:30px;object-fit:cover;border-radius:4px;flex-shrink:0;background:#1a1b22}
+.health-project-cell strong{display:block;font-size:12px;font-weight:600;color:#f4f0e9;line-height:1.35}
+.health-project-cell small{display:block;font-size:10px;color:var(--muted)}
+.health-sub{display:block;font-size:10px;color:var(--muted);margin-top:2px}
+.health-ctr-cell{display:inline-flex;flex-direction:column;align-items:flex-end;gap:4px}
+.health-ctr-bar{width:62px;height:4px;border-radius:999px;background:#ffffff14;overflow:hidden}
+.health-ctr-bar span{display:block;height:100%;background:var(--gold);border-radius:inherit}
+.health-status{display:inline-block;padding:2px 7px;border-radius:4px;font-size:10px;font-weight:600;border:1px solid var(--border);color:var(--muted)}
+.health-status--ok{color:#4ade80;border-color:#16a34a55;background:#16a34a14}
+.health-status--warn{color:#fbbf24;border-color:#d9770655;background:#d9770614}
+.health-edit-btn{padding:6px 10px;font-size:11px;border:1px solid var(--border);background:transparent;border-radius:4px;color:var(--gold)}
+.health-edit-btn:hover{border-color:var(--gold);background:#e0b78014}
+.health-empty{padding:28px;text-align:center;color:var(--muted);font-size:12px}
+.health-skeleton{height:38px;border-radius:5px;background:#ffffff08;margin-bottom:8px}
+@media(max-width:1050px){.health-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.health-summary-grid{grid-template-columns:1fr}}
