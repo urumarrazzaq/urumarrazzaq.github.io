@@ -1408,6 +1408,7 @@
     const explodeBtn = $('#lab-inline-explode');
     const modeButtons = [...document.querySelectorAll('[data-inline-mode]')];
     let rigController = null;
+    let currentMode = 'patrol';
     let exploded = false;
 
     const bootInlineRig = async () => {
@@ -1415,8 +1416,10 @@
         const scriptEl = document.querySelector('script[src*="assets/js/portfolio.js"]');
         const modUrl = scriptEl ? new URL('unreal-rig-3d.js', scriptEl.src).href : './assets/js/unreal-rig-3d.js';
         const { initUnrealRigLab } = await import(modUrl);
-        rigController = initUnrealRigLab(rigMount, {
+        rigController = await initUnrealRigLab(rigMount, {
           compact: true,
+          mode: currentMode,
+          explode: exploded ? 0.78 : 0,
           theme: document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
           accent: document.documentElement.dataset.accent || 'vermilion',
           onInspectPart: part => {
@@ -1437,9 +1440,9 @@
 
     modeButtons.forEach(btn => {
       btn.addEventListener('click', () => {
-        const mode = btn.dataset.inlineMode;
+        currentMode = btn.dataset.inlineMode;
         modeButtons.forEach(el => el.setAttribute('aria-pressed', String(el === btn)));
-        rigController?.setMode(mode);
+        rigController?.setMode(currentMode);
       });
     });
 

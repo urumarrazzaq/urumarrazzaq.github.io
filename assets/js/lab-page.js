@@ -27,12 +27,12 @@ const showInspector = part => {
   inspector.hidden = false;
 };
 
-const rig = initUnrealRigLab(mount, {
-  compact: false,
-  theme: root.dataset.theme === 'light' ? 'light' : 'dark',
-  accent: root.dataset.accent || 'vermilion',
-  onInspectPart: showInspector
-});
+let rig = null;
+let pendingMode = 'patrol';
+let pendingExplode = 0;
+let pendingCam = null;
+let pendingFinish = 'obsidian';
+let audioOn = false;
 
 inspectorClose?.addEventListener('click', () => {
   rig?.clearSelection();
@@ -63,32 +63,35 @@ window.addEventListener('keydown', e => {
 // Behavior mode selector
 $$('[data-rig-mode]').forEach(btn => {
   btn.addEventListener('click', () => {
-    const mode = btn.dataset.rigMode;
+    pendingMode = btn.dataset.rigMode;
     $$('[data-rig-mode]').forEach(el => el.setAttribute('aria-pressed', String(el === btn)));
-    rig?.setMode(mode);
+    rig?.setMode(pendingMode);
   });
 });
 
 // Exploded view slider
 explodeSlider?.addEventListener('input', () => {
   const pct = Number(explodeSlider.value) || 0;
+  pendingExplode = pct / 100;
   if (explodeVal) explodeVal.textContent = `${pct}%`;
-  rig?.setExplode(pct / 100);
+  rig?.setExplode(pendingExplode);
 });
 
 // Camera presets
 $$('[data-rig-cam]').forEach(btn => {
   btn.addEventListener('click', () => {
+    pendingCam = btn.dataset.rigCam;
     $$('[data-rig-cam]').forEach(el => el.setAttribute('aria-pressed', String(el === btn)));
-    rig?.setCameraPreset(btn.dataset.rigCam);
+    rig?.setCameraPreset(pendingCam);
   });
 });
 
 // Chassis finishes
 $$('[data-rig-finish]').forEach(btn => {
   btn.addEventListener('click', () => {
+    pendingFinish = btn.dataset.rigFinish;
     $$('[data-rig-finish]').forEach(el => el.setAttribute('aria-pressed', String(el === btn)));
-    rig?.setFinish(btn.dataset.rigFinish);
+    rig?.setFinish(pendingFinish);
   });
 });
 
@@ -113,7 +116,6 @@ themeBtn?.addEventListener('click', () => {
 });
 
 // Procedural Web Audio toggle
-let audioOn = false;
 audioBtn?.addEventListener('click', () => {
   audioOn = !audioOn;
   audioBtn.setAttribute('aria-pressed', String(audioOn));
@@ -122,3 +124,19 @@ audioBtn?.addEventListener('click', () => {
 });
 
 window.addEventListener('pagehide', () => rig?.dispose());
+
+initUnrealRigLab(mount, {
+  compact: false,
+  theme: root.dataset.theme === 'light' ? 'light' : 'dark',
+  accent: root.dataset.accent || 'vermilion',
+  onInspectPart: showInspector
+}).then(controller => {
+  rig = controller;
+  if (!rig) return;
+  rig.setTheme(root.dataset.theme === 'light' ? 'light' : 'dark', root.dataset.accent || 'vermilion');
+  if (pendingMode !== 'patrol') rig.setMode(pendingMode);
+  if (pendingExplode > 0) rig.setExplode(pendingExplode);
+  if (pendingFinish !== 'obsidian') rig.setFinish(pendingFinish);
+  if (pendingCam) rig.setCameraPreset(pendingCam);
+  if (audioOn) rig.setAudioEnabled(true);
+});

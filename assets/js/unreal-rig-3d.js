@@ -1,19 +1,34 @@
-import * as THREE from '../vendor/three/three.module.js';
-import { OrbitControls } from '../vendor/three/OrbitControls.js';
-import { RoomEnvironment } from '../vendor/three/RoomEnvironment.js';
-import { RectAreaLightUniformsLib } from '../vendor/three/RectAreaLightUniformsLib.js';
+let threeBundlePromise = null;
 
-// Pre-allocated scratch math helpers — zero allocations inside the render loop
-const _vec3A = new THREE.Vector3();
-const _vec3B = new THREE.Vector3();
-const _targetWorld = new THREE.Vector3(0, 1.35, 4.2);
-const _lookPoint = new THREE.Vector3();
-const _dummy = new THREE.Object3D();
-const _rayPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-const _ndc = new THREE.Vector2();
-const _raycaster = new THREE.Raycaster();
-const _accentColor = new THREE.Color(0xff5724);
-const _tmpColor = new THREE.Color();
+async function loadThreeModules() {
+  if (!threeBundlePromise) {
+    threeBundlePromise = (async () => {
+      try {
+        const localBase = new URL('../vendor/three/', import.meta.url).href;
+        const [THREE, { OrbitControls }, { RoomEnvironment }, { RectAreaLightUniformsLib }] = await Promise.all([
+          import(`${localBase}three.module.js`),
+          import(`${localBase}OrbitControls.js`),
+          import(`${localBase}RoomEnvironment.js`),
+          import(`${localBase}RectAreaLightUniformsLib.js`)
+        ]);
+        return { THREE, OrbitControls, RoomEnvironment, RectAreaLightUniformsLib };
+      } catch {
+        const cdnBase = 'https://esm.sh/three@0.187.0';
+        const [THREE, { OrbitControls }, { RoomEnvironment }, { RectAreaLightUniformsLib }] = await Promise.all([
+          import(cdnBase),
+          import(`${cdnBase}/examples/jsm/controls/OrbitControls.js`),
+          import(`${cdnBase}/examples/jsm/environments/RoomEnvironment.js`),
+          import(`${cdnBase}/examples/jsm/lights/RectAreaLightUniformsLib.js`)
+        ]);
+        return { THREE, OrbitControls, RoomEnvironment, RectAreaLightUniformsLib };
+      }
+    })().catch(err => {
+      threeBundlePromise = null;
+      throw err;
+    });
+  }
+  return threeBundlePromise;
+}
 
 const ACCENT_HEX = {
   vermilion: { dark: 0xff5724, light: 0xc93218 },
@@ -96,17 +111,24 @@ function detectSoftwareWebGL() {
   }
 }
 
+function smoothstep(x, min, max) {
+  if (x <= min) return 0;
+  if (x >= max) return 1;
+  const t = (x - min) / (max - min);
+  return t * t * (3 - 2 * t);
+}
+
 function groundHeightAt(x, z) {
   const r = Math.hypot(x, z);
   if (r <= 3.3) return 0;
-  const blend = THREE.MathUtils.smoothstep(r, 3.3, 9.5);
+  const blend = smoothstep(r, 3.3, 9.5);
   const ridgeA = Math.sin(x * 0.24 + 0.5) * Math.cos(z * 0.22 - 0.3) * 1.15;
   const ridgeB = Math.sin((x + z) * 0.42) * 0.42;
   const basin = Math.max(0, (r - 12) * 0.085);
   return (ridgeA + ridgeB + basin) * blend;
 }
 
-function createProceduralArmorMaps(maxAniso) {
+function createProceduralArmorMaps(THREE, maxAniso) {
   const size = 512;
   const albedoCanvas = document.createElement('canvas');
   albedoCanvas.width = size;
@@ -176,7 +198,7 @@ function createProceduralArmorMaps(maxAniso) {
   return { map, bumpMap };
 }
 
-function createTerrainContourMap(maxAniso, isLight) {
+function createTerrainContourMap(THREE, maxAniso, isLight) {
   const size = 1024;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -234,7 +256,7 @@ function createTerrainContourMap(maxAniso, isLight) {
   return tex;
 }
 
-function createContactShadowTexture() {
+function createContactShadowTexture(THREE) {
   const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -251,7 +273,7 @@ function createContactShadowTexture() {
   return tex;
 }
 
-function createPolygonShape(sides, radius) {
+function createPolygonShape(THREE, sides, radius) {
   const shape = new THREE.Shape();
   for (let i = 0; i < sides; i++) {
     const ang = (i / sides) * Math.PI * 2 + Math.PI / sides;
@@ -321,8 +343,29 @@ class ProceduralRigAudio {
   }
 }
 
-export function initUnrealRigLab(mountEl, options = {}) {
+export async function initUnrealRigLab(mountEl, options = {}) {
   if (!mountEl) return null;
+
+  let libs;
+  try {
+    libs = await loadThreeModules();
+  } catch {
+    mountEl.innerHTML = '<div class="lab-fallback"><strong>3D Viewport Unavailable</strong><p>Could not load Three.js renderer resources.</p></div>';
+    return null;
+  }
+
+  const { THREE, OrbitControls, RoomEnvironment, RectAreaLightUniformsLib } = libs;
+
+  // Pre-allocated scratch math helpers — zero allocations inside the render loop
+  const _vec3A = new THREE.Vector3();
+  const _targetWorld = new THREE.Vector3(0, 1.35, 4.2);
+  const _dummy = new THREE.Object3D();
+  const _rayPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const _ndc = new THREE.Vector2();
+  const _raycaster = new THREE.Raycaster();
+  const _accentColor = new THREE.Color(0xff5724);
+  const _tmpColor = new THREE.Color();
+
   const compact = Boolean(options.compact);
   const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   let isLight = (options.theme || document.documentElement.dataset.theme) === 'light';
@@ -436,12 +479,12 @@ export function initUnrealRigLab(mountEl, options = {}) {
   const trackTex = t => { disposables.push(t); return t; };
 
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
-  const armorMaps = createProceduralArmorMaps(maxAniso);
+  const armorMaps = createProceduralArmorMaps(THREE, maxAniso);
   trackTex(armorMaps.map);
   trackTex(armorMaps.bumpMap);
 
-  let terrainTex = trackTex(createTerrainContourMap(maxAniso, isLight));
-  const contactTex = trackTex(createContactShadowTexture());
+  let terrainTex = trackTex(createTerrainContourMap(THREE, maxAniso, isLight));
+  const contactTex = trackTex(createContactShadowTexture(THREE));
 
   // Open undulating terrain with Radar Scan Shader Injection (onBeforeCompile)
   const terrainGeo = trackGeo(new THREE.PlaneGeometry(78, 78, 96, 96));
@@ -646,7 +689,7 @@ export function initUnrealRigLab(mountEl, options = {}) {
 
   // 1. Armored Foundation Plinth (ExtrudeGeometry beveled octagon + anchor bolts)
   const plinthGroup = new THREE.Group();
-  const baseShape = createPolygonShape(8, 1.48);
+  const baseShape = createPolygonShape(THREE, 8, 1.48);
   const baseGeo = trackGeo(new THREE.ExtrudeGeometry(baseShape, {
     depth: 0.2,
     bevelEnabled: true,
@@ -1312,7 +1355,7 @@ export function initUnrealRigLab(mountEl, options = {}) {
       terrainUniforms.uAccentColor.value.copy(_accentColor);
 
       const prevTerrainTex = terrainTex;
-      terrainTex = trackTex(createTerrainContourMap(maxAniso, isLight));
+      terrainTex = trackTex(createTerrainContourMap(THREE, maxAniso, isLight));
       terrainMat.map = terrainTex;
       terrainMat.needsUpdate = true;
       prevTerrainTex?.dispose();
