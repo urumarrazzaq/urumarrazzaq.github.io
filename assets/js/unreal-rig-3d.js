@@ -3,6 +3,27 @@ let threeBundlePromise = null;
 async function loadThreeModules() {
   if (!threeBundlePromise) {
     threeBundlePromise = (async () => {
+      const cdnBase = 'https://esm.sh/three@0.187.0';
+      const loadPostFx = async (base, isCdn) => {
+        try {
+          const pfx = isCdn ? `${base}/examples/jsm/postprocessing/` : base;
+          const [
+            { EffectComposer },
+            { RenderPass },
+            { UnrealBloomPass },
+            { OutputPass }
+          ] = await Promise.all([
+            import(`${pfx}EffectComposer.js`),
+            import(`${pfx}RenderPass.js`),
+            import(`${pfx}UnrealBloomPass.js`),
+            import(`${pfx}OutputPass.js`)
+          ]);
+          return { EffectComposer, RenderPass, UnrealBloomPass, OutputPass };
+        } catch {
+          return null;
+        }
+      };
+
       try {
         const localBase = new URL('../vendor/three/', import.meta.url).href;
         const [THREE, { OrbitControls }, { RoomEnvironment }, { RectAreaLightUniformsLib }] = await Promise.all([
@@ -11,16 +32,17 @@ async function loadThreeModules() {
           import(`${localBase}RoomEnvironment.js`),
           import(`${localBase}RectAreaLightUniformsLib.js`)
         ]);
-        return { THREE, OrbitControls, RoomEnvironment, RectAreaLightUniformsLib };
+        const postfx = await loadPostFx(localBase, false);
+        return { THREE, OrbitControls, RoomEnvironment, RectAreaLightUniformsLib, postfx };
       } catch {
-        const cdnBase = 'https://esm.sh/three@0.187.0';
         const [THREE, { OrbitControls }, { RoomEnvironment }, { RectAreaLightUniformsLib }] = await Promise.all([
           import(cdnBase),
           import(`${cdnBase}/examples/jsm/controls/OrbitControls.js`),
           import(`${cdnBase}/examples/jsm/environments/RoomEnvironment.js`),
           import(`${cdnBase}/examples/jsm/lights/RectAreaLightUniformsLib.js`)
         ]);
-        return { THREE, OrbitControls, RoomEnvironment, RectAreaLightUniformsLib };
+        const postfx = await loadPostFx(cdnBase, true);
+        return { THREE, OrbitControls, RoomEnvironment, RectAreaLightUniformsLib, postfx };
       }
     })().catch(err => {
       threeBundlePromise = null;
@@ -41,59 +63,59 @@ const ACCENT_HEX = {
 const FINISH_PRESETS = {
   obsidian: {
     chassis: 0x1a1e29,
-    chassisRoughness: 0.44,
-    chassisMetalness: 0.68,
+    chassisRoughness: 0.42,
+    chassisMetalness: 0.7,
     yoke: 0x252b38,
-    yokeRoughness: 0.56,
-    yokeMetalness: 0.34,
-    metal: 0x8f98aa,
-    metalRoughness: 0.22,
-    metalMetalness: 0.92,
+    yokeRoughness: 0.54,
+    yokeMetalness: 0.36,
+    metal: 0x959fb2,
+    metalRoughness: 0.2,
+    metalMetalness: 0.94,
     plinth: 0x151821
   },
   titanium: {
     chassis: 0x737d8c,
-    chassisRoughness: 0.32,
-    chassisMetalness: 0.84,
+    chassisRoughness: 0.3,
+    chassisMetalness: 0.86,
     yoke: 0x454d5b,
-    yokeRoughness: 0.45,
-    yokeMetalness: 0.62,
-    metal: 0xcad3e0,
-    metalRoughness: 0.16,
+    yokeRoughness: 0.42,
+    yokeMetalness: 0.65,
+    metal: 0xd0d8e4,
+    metalRoughness: 0.15,
     metalMetalness: 0.96,
     plinth: 0x232833
   },
   sandstone: {
     chassis: 0x8a7d6a,
-    chassisRoughness: 0.64,
-    chassisMetalness: 0.18,
+    chassisRoughness: 0.62,
+    chassisMetalness: 0.2,
     yoke: 0x4a463f,
-    yokeRoughness: 0.72,
-    yokeMetalness: 0.15,
-    metal: 0xb7ab98,
-    metalRoughness: 0.26,
-    metalMetalness: 0.85,
+    yokeRoughness: 0.7,
+    yokeMetalness: 0.16,
+    metal: 0xbcb09d,
+    metalRoughness: 0.24,
+    metalMetalness: 0.86,
     plinth: 0x2c2924
   },
   cobalt: {
     chassis: 0x203554,
-    chassisRoughness: 0.36,
-    chassisMetalness: 0.72,
+    chassisRoughness: 0.34,
+    chassisMetalness: 0.74,
     yoke: 0x182538,
-    yokeRoughness: 0.52,
-    yokeMetalness: 0.42,
-    metal: 0x99b3d6,
-    metalRoughness: 0.2,
+    yokeRoughness: 0.5,
+    yokeMetalness: 0.44,
+    metal: 0x9cb6db,
+    metalRoughness: 0.19,
     metalMetalness: 0.92,
     plinth: 0x131b29
   }
 };
 
 const CAMERA_PRESETS = {
-  hero: { pos: [4.6, 2.85, 5.1], target: [0, 1.38, 0] },
+  hero: { pos: [4.8, 2.95, 5.4], target: [0, 1.38, 0] },
   optics: { pos: [1.95, 1.85, 2.75], target: [0, 1.52, 0.25] },
-  tactical: { pos: [0.01, 7.2, 4.1], target: [0, 0.9, 0] },
-  low: { pos: [-3.9, 1.05, 4.35], target: [0, 1.55, 0] }
+  tactical: { pos: [0.01, 7.6, 4.4], target: [0, 0.9, 0] },
+  low: { pos: [-4.1, 1.12, 4.55], target: [0, 1.55, 0] }
 };
 
 function detectSoftwareWebGL() {
@@ -140,13 +162,11 @@ function createProceduralArmorMaps(THREE, maxAniso) {
   bumpCanvas.height = size;
   const bctx = bumpCanvas.getContext('2d');
 
-  // Base surface
   actx.fillStyle = '#d4d8df';
   actx.fillRect(0, 0, size, size);
   bctx.fillStyle = '#808080';
   bctx.fillRect(0, 0, size, size);
 
-  // Subtle brushed metal micro-grain
   for (let y = 0; y < size; y += 2) {
     const shade = 205 + Math.round(Math.sin(y * 0.37) * 10 + ((y * 17) % 13) - 6);
     actx.fillStyle = `rgb(${shade},${shade + 2},${shade + 5})`;
@@ -157,8 +177,7 @@ function createProceduralArmorMaps(THREE, maxAniso) {
     bctx.fillRect(0, y, size, 1);
   }
 
-  // Precision milled armor panel seams
-  actx.strokeStyle = 'rgba(30, 34, 42, 0.34)';
+  actx.strokeStyle = 'rgba(26, 30, 38, 0.36)';
   actx.lineWidth = 3;
   bctx.strokeStyle = '#303030';
   bctx.lineWidth = 4;
@@ -171,14 +190,13 @@ function createProceduralArmorMaps(THREE, maxAniso) {
   for (const [x, y, w, h] of panels) {
     actx.strokeRect(x, y, w, h);
     bctx.strokeRect(x, y, w, h);
-    // Corner fastener bolts
     for (const [bx, by] of [[x + 14, y + 14], [x + w - 14, y + 14], [x + 14, y + h - 14], [x + w - 14, y + h - 14]]) {
-      actx.fillStyle = 'rgba(55, 62, 74, 0.55)';
+      actx.fillStyle = 'rgba(55, 62, 74, 0.58)';
       actx.beginPath();
       actx.arc(bx, by, 4, 0, Math.PI * 2);
       actx.fill();
 
-      bctx.fillStyle = '#d8d8d8';
+      bctx.fillStyle = '#dadada';
       bctx.beginPath();
       bctx.arc(bx, by, 4, 0, Math.PI * 2);
       bctx.fill();
@@ -205,11 +223,10 @@ function createTerrainContourMap(THREE, maxAniso, isLight) {
   canvas.height = size;
   const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = isLight ? '#d8d3c8' : '#10131c';
+  ctx.fillStyle = isLight ? '#d8d3c8' : '#0f131c';
   ctx.fillRect(0, 0, size, size);
 
-  // Subtle world grid
-  ctx.strokeStyle = isLight ? 'rgba(20, 22, 26, 0.075)' : 'rgba(220, 228, 244, 0.065)';
+  ctx.strokeStyle = isLight ? 'rgba(20, 22, 26, 0.075)' : 'rgba(220, 228, 244, 0.06)';
   ctx.lineWidth = 1;
   const step = 32;
   for (let i = 0; i <= size; i += step) {
@@ -224,12 +241,11 @@ function createTerrainContourMap(THREE, maxAniso, isLight) {
     ctx.stroke();
   }
 
-  // Concentric calibration rings around the centered plinth
   const cx = size * 0.5;
   const cy = size * 0.5;
   for (let r = 64; r <= 448; r += 64) {
     ctx.strokeStyle = r === 64
-      ? (isLight ? 'rgba(18, 18, 17, 0.22)' : 'rgba(255, 255, 255, 0.16)')
+      ? (isLight ? 'rgba(18, 18, 17, 0.24)' : 'rgba(255, 255, 255, 0.18)')
       : (isLight ? 'rgba(18, 18, 17, 0.085)' : 'rgba(255, 255, 255, 0.075)');
     ctx.lineWidth = r === 64 ? 2.5 : 1.25;
     ctx.beginPath();
@@ -237,7 +253,6 @@ function createTerrainContourMap(THREE, maxAniso, isLight) {
     ctx.stroke();
   }
 
-  // Compass / range tick marks
   ctx.strokeStyle = isLight ? 'rgba(18, 18, 17, 0.2)' : 'rgba(255, 255, 255, 0.14)';
   ctx.lineWidth = 2;
   for (let a = 0; a < 36; a++) {
@@ -334,6 +349,40 @@ class ProceduralRigAudio {
     osc.stop(now + 0.36);
   }
 
+  playPlasmaFire() {
+    if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(880, now);
+    osc.frequency.exponentialRampToValueAtTime(140, now + 0.14);
+    gain.gain.setValueAtTime(0.07, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.16);
+  }
+
+  playTargetHit() {
+    if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    for (const [i, freq] of [587.33, 880].entries()) {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + i * 0.035);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.15, now + i * 0.035 + 0.14);
+      gain.gain.setValueAtTime(0.065, now + i * 0.035);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.035 + 0.16);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now + i * 0.035);
+      osc.stop(now + i * 0.035 + 0.17);
+    }
+  }
+
   dispose() {
     this.enabled = false;
     if (this.ctx) {
@@ -354,10 +403,14 @@ export async function initUnrealRigLab(mountEl, options = {}) {
     return null;
   }
 
-  const { THREE, OrbitControls, RoomEnvironment, RectAreaLightUniformsLib } = libs;
+  const { THREE, OrbitControls, RoomEnvironment, RectAreaLightUniformsLib, postfx } = libs;
 
   // Pre-allocated scratch math helpers — zero allocations inside the render loop
   const _vec3A = new THREE.Vector3();
+  const _vec3B = new THREE.Vector3();
+  const _vec3C = new THREE.Vector3();
+  const _muzzleWorld = new THREE.Vector3();
+  const _muzzleDir = new THREE.Vector3();
   const _targetWorld = new THREE.Vector3(0, 1.35, 4.2);
   const _dummy = new THREE.Object3D();
   const _rayPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -371,11 +424,14 @@ export async function initUnrealRigLab(mountEl, options = {}) {
   let isLight = (options.theme || document.documentElement.dataset.theme) === 'light';
   let accentName = options.accent || document.documentElement.dataset.accent || 'vermilion';
   let finishName = options.finish || 'obsidian';
-  let behaviorMode = options.mode || 'patrol'; // 'patrol' | 'track' | 'scan'
+  let behaviorMode = ['patrol', 'intercept', 'track', 'scan'].includes(options.mode)
+    ? options.mode
+    : (compact ? 'patrol' : 'intercept');
   let targetExplode = Number(options.explode || 0);
   let currentExplode = targetExplode;
   let inView = true;
   let disposed = false;
+  let hitCount = 0;
 
   const isSoftwareGl = detectSoftwareWebGL();
   let renderer;
@@ -391,7 +447,7 @@ export async function initUnrealRigLab(mountEl, options = {}) {
 
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.1;
+  renderer.toneMappingExposure = 1.08;
   renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = !isSoftwareGl;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -411,9 +467,9 @@ export async function initUnrealRigLab(mountEl, options = {}) {
   _accentColor.setHex(getAccentHex());
 
   scene.background = new THREE.Color(getSkyColor());
-  scene.fog = new THREE.FogExp2(getSkyColor(), compact ? 0.032 : 0.025);
+  scene.fog = new THREE.FogExp2(getSkyColor(), compact ? 0.028 : 0.022);
 
-  // Studio environment reflections on every device
+  // Studio environment reflections
   const pmremGenerator = new THREE.PMREMGenerator(renderer);
   const envRenderTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
   scene.environment = envRenderTarget.texture;
@@ -421,29 +477,58 @@ export async function initUnrealRigLab(mountEl, options = {}) {
 
   const initWidth = Math.max(240, mountEl.clientWidth || window.innerWidth);
   const initHeight = Math.max(200, mountEl.clientHeight || window.innerHeight);
-  const camera = new THREE.PerspectiveCamera(compact ? 42 : 44, initWidth / initHeight, 0.1, 140);
+  const camera = new THREE.PerspectiveCamera(compact ? 42 : 44, initWidth / initHeight, 0.1, 160);
   camera.position.set(...CAMERA_PRESETS.hero.pos);
   renderer.setSize(initWidth, initHeight, false);
+
+  // GPU HDR Bloom Pipeline (strictly bypassed on software WebGL)
+  let composer = null;
+  let bloomPass = null;
+  if (!isSoftwareGl && postfx) {
+    try {
+      const { EffectComposer, RenderPass, UnrealBloomPass, OutputPass } = postfx;
+      composer = new EffectComposer(renderer);
+      composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      composer.setSize(initWidth, initHeight);
+      composer.addPass(new RenderPass(scene, camera));
+      bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(initWidth, initHeight),
+        isLight ? 0.18 : 0.36,
+        0.42,
+        isLight ? 1.15 : 0.92
+      );
+      composer.addPass(bloomPass);
+      composer.addPass(new OutputPass());
+    } catch {
+      composer = null;
+      bloomPass = null;
+    }
+  }
+
+  const renderFrame = () => {
+    if (composer) composer.render();
+    else renderer.render(scene, camera);
+  };
 
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.set(...CAMERA_PRESETS.hero.target);
   controls.enableDamping = !isSoftwareGl;
   controls.dampingFactor = 0.065;
   controls.minDistance = 2.8;
-  controls.maxDistance = 16.5;
+  controls.maxDistance = 17.5;
   controls.maxPolarAngle = Math.PI * 0.475;
-  controls.minPolarAngle = 0.18;
+  controls.minPolarAngle = 0.16;
   controls.enablePan = !compact;
   controls.update();
 
-  // Warm key light + cool Hemisphere fill + rim backlight
-  const keyLight = new THREE.DirectionalLight(0xfff1dc, 2.35);
+  // Warm key light + cool Hemisphere fill + rim backlight + muzzle flash light
+  const keyLight = new THREE.DirectionalLight(0xfff1dc, 2.4);
   keyLight.position.set(6.5, 9.5, 5.5);
   keyLight.castShadow = !isSoftwareGl;
   keyLight.shadow.mapSize.set(1024, 1024);
   keyLight.shadow.camera.near = 1;
   keyLight.shadow.camera.far = 28;
-  const shadowSpan = 6.5;
+  const shadowSpan = 7.5;
   keyLight.shadow.camera.left = -shadowSpan;
   keyLight.shadow.camera.right = shadowSpan;
   keyLight.shadow.camera.top = shadowSpan;
@@ -455,11 +540,11 @@ export async function initUnrealRigLab(mountEl, options = {}) {
   const hemiLight = new THREE.HemisphereLight(
     isLight ? 0xcfe0ff : 0x92b4f2,
     isLight ? 0x8a8172 : 0x1a1e2b,
-    0.92
+    0.95
   );
   scene.add(hemiLight);
 
-  const rimLight = new THREE.DirectionalLight(getAccentHex(), 1.15);
+  const rimLight = new THREE.DirectionalLight(getAccentHex(), 1.25);
   rimLight.position.set(-5.5, 4.2, -6.2);
   scene.add(rimLight);
 
@@ -472,11 +557,74 @@ export async function initUnrealRigLab(mountEl, options = {}) {
     scene.add(softboxLight);
   }
 
+  const muzzleLight = new THREE.PointLight(getAccentHex(), 0, 9, 2);
+  scene.add(muzzleLight);
+
   // Track disposable resources cleanly
   const disposables = [];
   const trackGeo = g => { disposables.push(g); return g; };
   const trackMat = m => { disposables.push(m); return m; };
   const trackTex = t => { disposables.push(t); return t; };
+
+  // Procedural Atmospheric Sky Dome + Starfield (Dark) / Studio Sky (Light)
+  const skyUniforms = {
+    uZenith: { value: new THREE.Color(isLight ? 0xb9cde2 : 0x05070d) },
+    uHorizon: { value: new THREE.Color(isLight ? 0xe8e4da : 0x121a2b) },
+    uAccent: { value: _accentColor.clone() },
+    uIsLight: { value: isLight ? 1.0 : 0.0 },
+    uTime: { value: 0 }
+  };
+  const skyDomeMat = trackMat(new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    uniforms: skyUniforms,
+    vertexShader: `
+      varying vec3 vWorldDir;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldDir = normalize(position);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vWorldDir;
+      uniform vec3 uZenith;
+      uniform vec3 uHorizon;
+      uniform vec3 uAccent;
+      uniform float uIsLight;
+      uniform float uTime;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(234.34, 435.345));
+        p += dot(p, p + 34.23);
+        return fract(p.x * p.y);
+      }
+
+      void main() {
+        float h = clamp(vWorldDir.y, 0.0, 1.0);
+        vec3 col = mix(uHorizon, uZenith, pow(h, 0.62));
+        float horizonGlow = pow(1.0 - h, 4.5) * (1.0 - uIsLight * 0.65);
+        col += uAccent * horizonGlow * 0.18;
+
+        if (uIsLight < 0.5 && h > 0.05) {
+          vec2 uv = vWorldDir.xz / (h + 0.35) * 42.0;
+          vec2 cell = floor(uv);
+          vec2 fracUv = fract(uv) - 0.5;
+          float rnd = hash21(cell);
+          if (rnd > 0.965) {
+            float d = length(fracUv);
+            float twinkle = 0.65 + 0.35 * sin(uTime * 1.8 + rnd * 90.0);
+            float star = smoothstep(0.16, 0.01, d) * smoothstep(0.05, 0.25, h) * twinkle;
+            col += vec3(0.88, 0.92, 1.0) * star * 0.72;
+          }
+        }
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `
+  }));
+  const skyDome = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(68, 32, 20)), skyDomeMat);
+  scene.add(skyDome);
 
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
   const armorMaps = createProceduralArmorMaps(THREE, maxAniso);
@@ -486,7 +634,7 @@ export async function initUnrealRigLab(mountEl, options = {}) {
   let terrainTex = trackTex(createTerrainContourMap(THREE, maxAniso, isLight));
   const contactTex = trackTex(createContactShadowTexture(THREE));
 
-  // Open undulating terrain with Radar Scan Shader Injection (onBeforeCompile)
+  // Open undulating terrain with Topographic Elevation Contours + Radar Wave (onBeforeCompile)
   const terrainGeo = trackGeo(new THREE.PlaneGeometry(78, 78, 96, 96));
   terrainGeo.rotateX(-Math.PI / 2);
   const tPos = terrainGeo.attributes.position;
@@ -500,7 +648,8 @@ export async function initUnrealRigLab(mountEl, options = {}) {
   const terrainUniforms = {
     uScanRadius: { value: -10 },
     uScanStrength: { value: 0 },
-    uAccentColor: { value: _accentColor.clone() }
+    uAccentColor: { value: _accentColor.clone() },
+    uIsLight: { value: isLight ? 1.0 : 0.0 }
   };
 
   const terrainMat = trackMat(new THREE.MeshStandardMaterial({
@@ -512,17 +661,22 @@ export async function initUnrealRigLab(mountEl, options = {}) {
     shader.uniforms.uScanRadius = terrainUniforms.uScanRadius;
     shader.uniforms.uScanStrength = terrainUniforms.uScanStrength;
     shader.uniforms.uAccentColor = terrainUniforms.uAccentColor;
+    shader.uniforms.uIsLight = terrainUniforms.uIsLight;
     shader.vertexShader = 'varying vec3 vWorldPos;\n' + shader.vertexShader.replace(
       '#include <worldpos_vertex>',
       '#include <worldpos_vertex>\nvWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
     );
-    shader.fragmentShader = 'varying vec3 vWorldPos;\nuniform float uScanRadius;\nuniform float uScanStrength;\nuniform vec3 uAccentColor;\n' + shader.fragmentShader.replace(
+    shader.fragmentShader = 'varying vec3 vWorldPos;\nuniform float uScanRadius;\nuniform float uScanStrength;\nuniform vec3 uAccentColor;\nuniform float uIsLight;\n' + shader.fragmentShader.replace(
       '#include <emissivemap_fragment>',
       `#include <emissivemap_fragment>
       float distR = length(vWorldPos.xz);
-      float ringBand = smoothstep(0.9, 0.0, abs(distR - uScanRadius));
-      float innerTrail = smoothstep(3.8, 0.0, max(0.0, uScanRadius - distR)) * step(distR, uScanRadius);
-      totalEmissiveRadiance += uAccentColor * (ringBand * 1.45 + innerTrail * 0.28) * uScanStrength;`
+      float ringBand = smoothstep(0.95, 0.0, abs(distR - uScanRadius));
+      float innerTrail = smoothstep(4.2, 0.0, max(0.0, uScanRadius - distR)) * step(distR, uScanRadius);
+      float slopeMask = smoothstep(3.6, 5.4, distR);
+      float contourWave = abs(fract(vWorldPos.y * 2.2) - 0.5);
+      float contourLine = smoothstep(0.045, 0.01, contourWave) * slopeMask * (uIsLight > 0.5 ? 0.14 : 0.24);
+      totalEmissiveRadiance += uAccentColor * (ringBand * 1.6 + innerTrail * 0.3) * uScanStrength;
+      totalEmissiveRadiance += uAccentColor * contourLine;`
     );
   };
 
@@ -532,11 +686,11 @@ export async function initUnrealRigLab(mountEl, options = {}) {
 
   // Soft radial contact shadow plane directly beneath the rig
   const contactShadow = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(4.2, 4.2)),
+    trackGeo(new THREE.PlaneGeometry(4.4, 4.4)),
     trackMat(new THREE.MeshBasicMaterial({
       map: contactTex,
       transparent: true,
-      opacity: 0.56,
+      opacity: 0.58,
       depthWrite: false
     }))
   );
@@ -544,7 +698,7 @@ export async function initUnrealRigLab(mountEl, options = {}) {
   contactShadow.position.y = 0.02;
   scene.add(contactShadow);
 
-  // Instanced rock outcrops framing the outdoor horizon (zero floating, deterministic heights)
+  // Instanced rock outcrops framing the outdoor horizon
   const rockGeo = trackGeo(new THREE.DodecahedronGeometry(0.95, 1));
   const rPos = rockGeo.attributes.position;
   for (let i = 0; i < rPos.count; i++) {
@@ -557,9 +711,9 @@ export async function initUnrealRigLab(mountEl, options = {}) {
   rockGeo.computeVertexNormals();
   const rockMat = trackMat(new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    roughness: 0.94,
+    roughness: 0.96,
     metalness: 0.04,
-    envMapIntensity: 0.28,
+    envMapIntensity: 0.15,
     flatShading: true
   }));
   const ROCK_COUNT = 48;
@@ -568,18 +722,18 @@ export async function initUnrealRigLab(mountEl, options = {}) {
   rockInstanced.receiveShadow = true;
   for (let i = 0; i < ROCK_COUNT; i++) {
     const angle = (i / ROCK_COUNT) * Math.PI * 2 + Math.sin(i * 1.9) * 0.14;
-    const dist = 7.4 + ((i * 7) % 19) * 0.95;
+    const dist = 8.4 + ((i * 7) % 19) * 0.95;
     const x = Math.cos(angle) * dist;
     const z = Math.sin(angle) * dist;
     const gy = groundHeightAt(x, z);
-    const s = 0.85 + ((i * 13) % 10) * 0.032; // ±15% natural scale variation
-    _dummy.position.set(x, gy + 0.16 * s, z);
+    const s = 0.85 + ((i * 13) % 10) * 0.032;
+    _dummy.position.set(x, gy + 0.12 * s, z);
     _dummy.rotation.set(((i * 5) % 7) * 0.08, angle + i, ((i * 3) % 5) * 0.07);
     _dummy.scale.set(s * 1.25, s * (0.85 + (i % 3) * 0.22), s);
     _dummy.updateMatrix();
     rockInstanced.setMatrixAt(i, _dummy.matrix);
-    const shade = (isLight ? 0.34 : 0.045) + ((i * 11) % 7) * (isLight ? 0.018 : 0.008);
-    _tmpColor.setRGB(shade, shade * 1.01, shade * 1.04);
+    const shade = (isLight ? 0.34 : 0.011) + ((i * 11) % 7) * (isLight ? 0.018 : 0.0022);
+    _tmpColor.setRGB(shade, shade * 1.02, shade * 1.06);
     rockInstanced.setColorAt(i, _tmpColor);
   }
   rockInstanced.instanceMatrix.needsUpdate = true;
@@ -587,26 +741,7 @@ export async function initUnrealRigLab(mountEl, options = {}) {
   rockInstanced.computeBoundingSphere();
   scene.add(rockInstanced);
 
-  // Instanced atmospheric telemetry motes
-  const MOTE_COUNT = 54;
-  const moteGeo = trackGeo(new THREE.OctahedronGeometry(0.032, 0));
-  const moteMat = trackMat(new THREE.MeshBasicMaterial({
-    color: getAccentHex(),
-    transparent: true,
-    opacity: 0.7
-  }));
-  const moteInstanced = new THREE.InstancedMesh(moteGeo, moteMat, MOTE_COUNT);
-  moteInstanced.frustumCulled = false;
-  const moteSeeds = Array.from({ length: MOTE_COUNT }, (_, i) => ({
-    angle: (i / MOTE_COUNT) * Math.PI * 2,
-    radius: 2.3 + ((i * 17) % 13) * 0.45,
-    baseY: 0.45 + ((i * 11) % 15) * 0.19,
-    speed: 0.14 + (i % 6) * 0.045,
-    phase: i * 0.71
-  }));
-  scene.add(moteInstanced);
-
-  // Materials for the 10-part Composite Autonomous Sentinel Rig
+  // Materials for the 11-part Composite Autonomous Sentinel Rig
   const finish = FINISH_PRESETS[finishName] || FINISH_PRESETS.obsidian;
   const plinthMat = trackMat(new THREE.MeshStandardMaterial({
     color: finish.plinth,
@@ -633,7 +768,9 @@ export async function initUnrealRigLab(mountEl, options = {}) {
     roughness: finish.metalRoughness,
     metalness: finish.metalMetalness,
     clearcoat: 0.35,
-    clearcoatRoughness: 0.2
+    clearcoatRoughness: 0.18,
+    anisotropy: 0.85,
+    anisotropyRotation: Math.PI * 0.25
   }));
   const conduitMat = trackMat(new THREE.MeshStandardMaterial({
     color: 0x161922,
@@ -642,12 +779,12 @@ export async function initUnrealRigLab(mountEl, options = {}) {
   }));
   const lensMat = trackMat(new THREE.MeshPhysicalMaterial({
     color: 0xdff6ff,
-    roughness: 0.05,
+    roughness: 0.04,
     metalness: 0.0,
     ior: 1.77,
     thickness: 0.9,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.04,
+    clearcoatRoughness: 0.03,
     transmission: isSoftwareGl ? 0 : 0.92,
     transparent: true,
     opacity: isSoftwareGl ? 0.38 : 1.0
@@ -655,10 +792,59 @@ export async function initUnrealRigLab(mountEl, options = {}) {
   const emissiveAccentMat = trackMat(new THREE.MeshStandardMaterial({
     color: getAccentHex(),
     emissive: getAccentHex(),
-    emissiveIntensity: 1.6,
-    roughness: 0.25,
+    emissiveIntensity: 1.85,
+    roughness: 0.22,
     metalness: 0.2
   }));
+
+  // 6 Grounded Perimeter Tactical Beacons
+  const beaconPostGeo = trackGeo(new THREE.CylinderGeometry(0.065, 0.095, 0.76, 6));
+  const beaconCollarGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 6));
+  const beaconTipGeo = trackGeo(new THREE.OctahedronGeometry(0.065, 0));
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
+    const x = Math.cos(a) * 6.1;
+    const z = Math.sin(a) * 6.1;
+    const gy = groundHeightAt(x, z);
+    const beacon = new THREE.Group();
+    beacon.position.set(x, gy - 0.02, z);
+    beacon.lookAt(0, gy - 0.02, 0);
+
+    const post = new THREE.Mesh(beaconPostGeo, yokeMat);
+    post.position.y = 0.38;
+    post.castShadow = !isSoftwareGl;
+    post.receiveShadow = true;
+    beacon.add(post);
+
+    const collar = new THREE.Mesh(beaconCollarGeo, machinedMetalMat);
+    collar.position.y = 0.76;
+    beacon.add(collar);
+
+    const tip = new THREE.Mesh(beaconTipGeo, emissiveAccentMat);
+    tip.position.y = 0.87;
+    beacon.add(tip);
+
+    scene.add(beacon);
+  }
+
+  // Instanced atmospheric telemetry motes
+  const MOTE_COUNT = 54;
+  const moteGeo = trackGeo(new THREE.OctahedronGeometry(0.03, 0));
+  const moteMat = trackMat(new THREE.MeshBasicMaterial({
+    color: getAccentHex(),
+    transparent: true,
+    opacity: 0.72
+  }));
+  const moteInstanced = new THREE.InstancedMesh(moteGeo, moteMat, MOTE_COUNT);
+  moteInstanced.frustumCulled = false;
+  const moteSeeds = Array.from({ length: MOTE_COUNT }, (_, i) => ({
+    angle: (i / MOTE_COUNT) * Math.PI * 2,
+    radius: 2.3 + ((i * 17) % 13) * 0.45,
+    baseY: 0.48 + ((i * 11) % 15) * 0.19,
+    speed: 0.14 + (i % 6) * 0.045,
+    phase: i * 0.71
+  }));
+  scene.add(moteInstanced);
 
   // Composite Hero Root (bottom-center pivoted at y = 0)
   const rigRoot = new THREE.Group();
@@ -687,7 +873,7 @@ export async function initUnrealRigLab(mountEl, options = {}) {
     return object;
   }
 
-  // 1. Armored Foundation Plinth (ExtrudeGeometry beveled octagon + anchor bolts)
+  // 1. Armored Foundation Plinth (beveled octagon + recessed energy ring + anchor bolts)
   const plinthGroup = new THREE.Group();
   const baseShape = createPolygonShape(THREE, 8, 1.48);
   const baseGeo = trackGeo(new THREE.ExtrudeGeometry(baseShape, {
@@ -702,11 +888,27 @@ export async function initUnrealRigLab(mountEl, options = {}) {
   const plinthSlab = new THREE.Mesh(baseGeo, plinthMat);
   plinthGroup.add(plinthSlab);
 
+  const plinthRingMat = trackMat(new THREE.MeshStandardMaterial({
+    color: getAccentHex(),
+    emissive: getAccentHex(),
+    emissiveIntensity: 1.5,
+    roughness: 0.3,
+    metalness: 0.2,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1
+  }));
+  const plinthRing = new THREE.Mesh(trackGeo(new THREE.RingGeometry(1.06, 1.13, 8)), plinthRingMat);
+  plinthRing.rotation.x = -Math.PI / 2;
+  plinthRing.rotation.z = Math.PI / 8;
+  plinthRing.position.y = 0.292;
+  plinthGroup.add(plinthRing);
+
   const boltGeo = trackGeo(new THREE.CylinderGeometry(0.065, 0.08, 0.09, 6));
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
     const bolt = new THREE.Mesh(boltGeo, machinedMetalMat);
-    bolt.position.set(Math.cos(a) * 1.18, 0.29, Math.sin(a) * 1.18);
+    bolt.position.set(Math.cos(a) * 1.24, 0.29, Math.sin(a) * 1.24);
     plinthGroup.add(bolt);
   }
   rigRoot.add(plinthGroup);
@@ -714,7 +916,7 @@ export async function initUnrealRigLab(mountEl, options = {}) {
     plinthGroup,
     'plinth',
     'Armored Foundation Plinth',
-    'Beveled octagonal anchor pad with 6 hex tie-down lugs seated flush at world ground.',
+    'Beveled octagonal anchor pad with 6 hex tie-down lugs and integrated telemetry collar.',
     [0, -1, 0],
     0.35
   );
@@ -736,11 +938,14 @@ export async function initUnrealRigLab(mountEl, options = {}) {
   const swivelGeo = trackGeo(new THREE.LatheGeometry(swivelProfile, 40));
   const swivelMesh = new THREE.Mesh(swivelGeo, machinedMetalMat);
   yawGroup.add(swivelMesh);
+  const driveCore = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.47, 0.47, 0.26, 32)), yokeMat);
+  driveCore.position.y = 0.15;
+  yawGroup.add(driveCore);
   registerPart(
     swivelMesh,
     'swivel',
     'Azimuth Bearing Race',
-    'CNC-lathed dual-stepped titanium bearing ring driving 360° damped yaw rotation.',
+    'CNC-lathed dual-stepped brushed titanium raceway driving 360° damped yaw rotation.',
     [0, -1, 0],
     0.25
   );
@@ -794,7 +999,7 @@ export async function initUnrealRigLab(mountEl, options = {}) {
   pitchGroup.position.set(0, 1.06, 0);
   yawGroup.add(pitchGroup);
 
-  // 4. Composite Armored Core Chassis (ExtrudeGeometry + bump/albedo map)
+  // 4. Composite Armored Core Chassis
   const chassisShape = new THREE.Shape();
   chassisShape.moveTo(-0.48, -0.32);
   chassisShape.lineTo(0.56, -0.32);
@@ -819,7 +1024,7 @@ export async function initUnrealRigLab(mountEl, options = {}) {
     'chassis',
     'Composite Core Housing',
     'Procedural panel-seamed armor chassis with bump/roughness variation and IBL reflections.',
-    [0, 0.6, -0.4],
+    [0, 0.6, -0.3],
     0.55
   );
 
@@ -858,9 +1063,12 @@ export async function initUnrealRigLab(mountEl, options = {}) {
     0.65
   );
 
-  // 6. Machined Optical Shroud & Cooling Barrel (LatheGeometry)
+  // 6. Machined Optical Shroud & Cooling Barrel (with inner recoil slide & 8-blade iris)
   const barrelGroup = new THREE.Group();
   barrelGroup.position.set(0, 0.04, 0.56);
+  const barrelRecoilGroup = new THREE.Group();
+  barrelGroup.add(barrelRecoilGroup);
+
   const shroudProfile = [
     new THREE.Vector2(0.28, 0),
     new THREE.Vector2(0.32, 0.04),
@@ -875,22 +1083,38 @@ export async function initUnrealRigLab(mountEl, options = {}) {
   const shroudGeo = trackGeo(new THREE.LatheGeometry(shroudProfile, 32));
   shroudGeo.rotateX(Math.PI / 2);
   const shroudMesh = new THREE.Mesh(shroudGeo, machinedMetalMat);
-  barrelGroup.add(shroudMesh);
+  barrelRecoilGroup.add(shroudMesh);
+
+  // 8-blade mechanical aperture ring
+  const apertureBlades = [];
+  const bladeGeo = trackGeo(new THREE.BoxGeometry(0.11, 0.032, 0.014));
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const holder = new THREE.Group();
+    holder.position.set(0, 0, 0.67);
+    holder.rotation.z = a;
+    const blade = new THREE.Mesh(bladeGeo, yokeMat);
+    blade.position.set(0.145, 0, 0);
+    holder.add(blade);
+    barrelRecoilGroup.add(holder);
+    apertureBlades.push(blade);
+  }
+
   pitchGroup.add(barrelGroup);
   registerPart(
     barrelGroup,
     'optics-shroud',
-    'Optical Rail Shroud',
-    'Stepped LatheGeometry muzzle sleeve with machined thermal dissipation ribs.',
+    'Optical Rail Shroud & Iris',
+    'Anisotropic brushed titanium muzzle sleeve with recoil damper and 8-blade optical iris.',
     [0, 0, 1],
     0.78
   );
 
-  // 7. Recessed Sapphire Optical Sensor Lens (Physical Glass + Reticle Core)
+  // 7. Recessed Sapphire Optical Sensor Lens (Physical Glass + Reticle Core + Muzzle Flash Cone)
   const opticsGroup = new THREE.Group();
   opticsGroup.position.set(0, 0.04, 1.12);
   const irisCore = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.06, 24)),
+    trackGeo(new THREE.CylinderGeometry(0.135, 0.135, 0.06, 24)),
     emissiveAccentMat
   );
   irisCore.rotation.x = Math.PI / 2;
@@ -901,12 +1125,26 @@ export async function initUnrealRigLab(mountEl, options = {}) {
   const lensDome = new THREE.Mesh(lensDomeGeo, lensMat);
   lensDome.renderOrder = 4;
   opticsGroup.add(lensDome);
+
+  const flashMat = trackMat(new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  }));
+  const flashCone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.16, 0.55, 16)), flashMat);
+  flashCone.rotation.x = Math.PI / 2;
+  flashCone.position.z = 0.34;
+  flashCone.visible = false;
+  opticsGroup.add(flashCone);
+
   pitchGroup.add(opticsGroup);
   registerPart(
     opticsGroup,
     'sapphire-lens',
     'Sapphire Optical Array',
-    'Transmissive physical glass lens (IOR 1.77, clearcoat 1.0) over active tracking iris.',
+    'Transmissive physical glass lens (IOR 1.77, clearcoat 1.0) over plasma emitter core.',
     [0, 0, 1],
     1.22
   );
@@ -938,7 +1176,7 @@ export async function initUnrealRigLab(mountEl, options = {}) {
     0.84
   );
 
-  // 9. Dorsal Telemetry Fin & Accent Emissive Conduit Strips
+  // 9. Dorsal Telemetry Fin
   const finGroup = new THREE.Group();
   finGroup.position.set(0, 0.42, -0.14);
   const finShape = new THREE.Shape();
@@ -974,7 +1212,52 @@ export async function initUnrealRigLab(mountEl, options = {}) {
     0.72
   );
 
-  // 10. Volumetric Target Beam & Ground Lock Reticle (visible during Target Track mode)
+  // 10. Side Laser Rangefinder & Ballistic Lead Pod
+  const rangefinderGroup = new THREE.Group();
+  rangefinderGroup.position.set(0.58, 0.22, 0.14);
+  rangefinderGroup.add(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.18, 0.46)), yokeMat));
+  const rfLensTube = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.058, 0.068, 0.16, 16)), machinedMetalMat);
+  rfLensTube.rotation.x = Math.PI / 2;
+  rfLensTube.position.set(0, 0, 0.25);
+  rangefinderGroup.add(rfLensTube);
+  const rfEye = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.042, 0.042, 0.02, 16)), emissiveAccentMat);
+  rfEye.rotation.x = Math.PI / 2;
+  rfEye.position.set(0, 0, 0.33);
+  rangefinderGroup.add(rfEye);
+  pitchGroup.add(rangefinderGroup);
+  registerPart(
+    rangefinderGroup,
+    'rangefinder',
+    'Ballistic Laser Rangefinder',
+    'Co-axial predictive lead compute pod feeding real-time velocity intercepts.',
+    [1, 0.35, 0.35],
+    0.76
+  );
+
+  // 11. Rear Reactor Cooling Heatsink Fins
+  const heatsinkGroup = new THREE.Group();
+  heatsinkGroup.position.set(0, 0.04, -0.62);
+  const finBladeGeo = trackGeo(new THREE.BoxGeometry(0.045, 0.44, 0.24));
+  for (let i = -2; i <= 2; i++) {
+    const blade = new THREE.Mesh(finBladeGeo, machinedMetalMat);
+    blade.position.set(i * 0.125, 0, 0);
+    heatsinkGroup.add(blade);
+  }
+  const reactorCore = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.18, 0.18, 0.26, 20)), emissiveAccentMat);
+  reactorCore.rotation.z = Math.PI / 2;
+  reactorCore.position.set(0, 0, 0.04);
+  heatsinkGroup.add(reactorCore);
+  pitchGroup.add(heatsinkGroup);
+  registerPart(
+    heatsinkGroup,
+    'heatsink',
+    'Reactor Cooling Manifold',
+    '5-vane brushed titanium thermal array venting plasma capacitor heat.',
+    [0, 0.2, -1],
+    0.82
+  );
+
+  // Target Lock Laser Beam & Dynamic Reticle
   const laserMat = trackMat(new THREE.LineBasicMaterial({
     color: getAccentHex(),
     transparent: true,
@@ -989,25 +1272,194 @@ export async function initUnrealRigLab(mountEl, options = {}) {
   scene.add(laserLine);
 
   const lockReticle = new THREE.Mesh(
-    trackGeo(new THREE.RingGeometry(0.18, 0.27, 32)),
+    trackGeo(new THREE.RingGeometry(0.24, 0.32, 32)),
     trackMat(new THREE.MeshBasicMaterial({
       color: getAccentHex(),
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.88
+      opacity: 0.9
     }))
   );
-  lockReticle.rotation.x = -Math.PI / 2;
   lockReticle.visible = false;
   scene.add(lockReticle);
 
-  // Highlight ring around selected inspection part
+  // Autonomous Recon Target Drones (4 hovering drones)
+  const DRONE_COUNT = 4;
+  const droneBodyGeo = trackGeo(new THREE.OctahedronGeometry(0.32, 1));
+  const droneRingGeo = trackGeo(new THREE.TorusGeometry(0.46, 0.032, 8, 28));
+  const droneWingGeo = trackGeo(new THREE.BoxGeometry(0.76, 0.045, 0.16));
+  const droneEyeGeo = trackGeo(new THREE.SphereGeometry(0.11, 14, 10));
+  const droneShellMat = trackMat(new THREE.MeshStandardMaterial({
+    color: 0x262d3d,
+    roughness: 0.34,
+    metalness: 0.82
+  }));
+  const droneHitMat = trackMat(new THREE.MeshStandardMaterial({
+    color: getAccentHex(),
+    emissive: getAccentHex(),
+    emissiveIntensity: 2.1,
+    roughness: 0.2,
+    metalness: 0.2
+  }));
+
+  const drones = [];
+  const droneHitMeshes = [];
+  for (let i = 0; i < DRONE_COUNT; i++) {
+    const group = new THREE.Group();
+    const body = new THREE.Mesh(droneBodyGeo, droneShellMat);
+    body.scale.set(1.15, 0.72, 1.35);
+    body.castShadow = !isSoftwareGl;
+    body.userData.droneIndex = i;
+    group.add(body);
+    droneHitMeshes.push(body);
+
+    const wing = new THREE.Mesh(droneWingGeo, machinedMetalMat);
+    wing.userData.droneIndex = i;
+    group.add(wing);
+
+    const ring = new THREE.Mesh(droneRingGeo, droneHitMat);
+    ring.rotation.x = Math.PI * 0.45;
+    ring.userData.droneIndex = i;
+    group.add(ring);
+
+    const eye = new THREE.Mesh(droneEyeGeo, droneHitMat);
+    eye.position.z = 0.26;
+    eye.userData.droneIndex = i;
+    group.add(eye);
+
+    scene.add(group);
+    drones.push({
+      group,
+      ring,
+      radius: 5.5 + i * 1.15,
+      speed: (i % 2 === 0 ? 1 : -1) * (0.42 + i * 0.09),
+      phase: i * ((Math.PI * 2) / DRONE_COUNT) + 0.4,
+      baseHeight: 1.9 + (i % 2) * 0.72,
+      active: true,
+      respawnTimer: 0,
+      pos: new THREE.Vector3(),
+      vel: new THREE.Vector3(),
+      prevPos: new THREE.Vector3()
+    });
+  }
+
+  // Zero-GC Plasma Bolt Pool, Impact Sparks (InstancedMesh), Shockwaves
+  const BOLT_SPEED = 24.0;
+  const plasmaBoltGeo = trackGeo(new THREE.CylinderGeometry(0.036, 0.055, 0.75, 10));
+  plasmaBoltGeo.rotateX(Math.PI / 2);
+  const plasmaBoltMat = trackMat(new THREE.MeshBasicMaterial({
+    color: getAccentHex()
+  }));
+  const BOLT_POOL = 8;
+  const bolts = Array.from({ length: BOLT_POOL }, () => {
+    const mesh = new THREE.Mesh(plasmaBoltGeo, plasmaBoltMat);
+    mesh.visible = false;
+    scene.add(mesh);
+    return { mesh, active: false, vel: new THREE.Vector3(), life: 0 };
+  });
+
+  const SPARK_COUNT = 48;
+  const sparkGeo = trackGeo(new THREE.OctahedronGeometry(0.055, 0));
+  const sparkMat = trackMat(new THREE.MeshBasicMaterial({
+    color: getAccentHex(),
+    transparent: true,
+    opacity: 0.92
+  }));
+  const sparkInstanced = new THREE.InstancedMesh(sparkGeo, sparkMat, SPARK_COUNT);
+  sparkInstanced.frustumCulled = false;
+  scene.add(sparkInstanced);
+  const sparks = Array.from({ length: SPARK_COUNT }, () => ({
+    active: false,
+    pos: new THREE.Vector3(),
+    vel: new THREE.Vector3(),
+    life: 0,
+    maxLife: 0.5
+  }));
+
+  const SHOCK_POOL = 4;
+  const shockGeo = trackGeo(new THREE.RingGeometry(0.25, 0.36, 28));
+  const shockwaves = Array.from({ length: SHOCK_POOL }, () => {
+    const mat = trackMat(new THREE.MeshBasicMaterial({
+      color: getAccentHex(),
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0
+    }));
+    const mesh = new THREE.Mesh(shockGeo, mat);
+    mesh.visible = false;
+    scene.add(mesh);
+    return { mesh, mat, active: false, age: 0 };
+  });
+
   const audio = new ProceduralRigAudio();
   let camTransition = null;
+  let recoilOffset = 0;
+  let pitchKick = 0;
+  let flashTimer = 0;
+  let fireCooldown = 0;
+  let lockedDroneIndex = 0;
 
   controls.addEventListener('start', () => {
     camTransition = null;
   });
+
+  function spawnImpact(point, count = 14) {
+    let spawned = 0;
+    for (let i = 0; i < SPARK_COUNT && spawned < count; i++) {
+      const s = sparks[i];
+      if (!s.active) {
+        s.active = true;
+        s.pos.copy(point);
+        const theta = ((i * 2.39996) + elapsed * 3.1) % (Math.PI * 2);
+        const up = 0.25 + ((i * 7) % 10) * 0.08;
+        const speed = 2.8 + ((i * 11) % 9) * 0.48;
+        s.vel.set(Math.cos(theta) * speed, up * speed, Math.sin(theta) * speed);
+        s.life = 0.42 + (i % 4) * 0.08;
+        s.maxLife = s.life;
+        spawned++;
+      }
+    }
+    const wave = shockwaves.find(w => !w.active) || shockwaves[0];
+    wave.active = true;
+    wave.age = 0;
+    wave.mesh.visible = true;
+    wave.mesh.position.copy(point);
+    wave.mesh.lookAt(camera.position);
+    wave.mesh.scale.setScalar(0.5);
+    wave.mat.opacity = 0.9;
+  }
+
+  function firePulse(explicitTarget = null) {
+    if (currentExplode > 0.35 || fireCooldown > 0) return false;
+    const slot = bolts.find(b => !b.active);
+    if (!slot) return false;
+
+    opticsGroup.getWorldPosition(_muzzleWorld);
+    if (explicitTarget) {
+      _muzzleDir.copy(explicitTarget).sub(_muzzleWorld).normalize();
+    } else {
+      opticsGroup.getWorldDirection(_muzzleDir);
+    }
+
+    slot.active = true;
+    slot.life = 1.35;
+    slot.mesh.visible = true;
+    slot.mesh.position.copy(_muzzleWorld).addScaledVector(_muzzleDir, 0.25);
+    _vec3A.copy(slot.mesh.position).add(_muzzleDir);
+    slot.mesh.lookAt(_vec3A);
+    slot.vel.copy(_muzzleDir).multiplyScalar(BOLT_SPEED);
+
+    recoilOffset = 0.17;
+    pitchKick = -0.095;
+    flashTimer = 0.11;
+    fireCooldown = 0.24;
+    muzzleLight.position.copy(_muzzleWorld).addScaledVector(_muzzleDir, 0.3);
+    muzzleLight.intensity = 5.5;
+    flashCone.visible = true;
+    flashMat.opacity = 0.92;
+    audio.playPlasmaFire();
+    return true;
+  }
 
   function clearSelectionHighlight() {
     if (!selectedMesh) return;
@@ -1030,21 +1482,45 @@ export async function initUnrealRigLab(mountEl, options = {}) {
       mesh.userData.origEmissiveHex = mesh.material.emissive.getHex();
       mesh.userData.origEmissiveIntensity = mesh.material.emissiveIntensity;
       mesh.material.emissive.setHex(getAccentHex());
-      mesh.material.emissiveIntensity = 0.38;
+      mesh.material.emissiveIntensity = 0.2;
     }
     audio.playClick(640, 0.06);
     options.onInspectPart?.(mesh.userData.inspect);
   }
 
-  // Pointer tracking & click inspection
+  // Pointer tracking, hover feedback & click inspection / firing
   let pointerDownX = 0;
   let pointerDownY = 0;
   let hasPointerTarget = false;
+  let hoveredDroneIdx = -1;
+  let lastHoverCheckMs = 0;
 
   const updateNDC = event => {
     const rect = renderer.domElement.getBoundingClientRect();
     _ndc.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
     _ndc.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  };
+
+  const aimAtPointer = () => {
+    _raycaster.setFromCamera(_ndc, camera);
+    const activeDrones = droneHitMeshes.filter((_, idx) => drones[idx].active);
+    const droneHits = activeDrones.length ? _raycaster.intersectObjects(activeDrones, false) : [];
+    if (droneHits.length > 0) {
+      hoveredDroneIdx = droneHits[0].object.userData.droneIndex ?? -1;
+      if (hoveredDroneIdx >= 0) {
+        _targetWorld.copy(drones[hoveredDroneIdx].pos);
+        return true;
+      }
+    }
+    hoveredDroneIdx = -1;
+    if (_raycaster.ray.intersectPlane(_rayPlane, _vec3A)) {
+      _vec3A.x = THREE.MathUtils.clamp(_vec3A.x, -10.5, 10.5);
+      _vec3A.z = THREE.MathUtils.clamp(_vec3A.z, -10.5, 10.5);
+      _vec3A.y = groundHeightAt(_vec3A.x, _vec3A.z) + 0.05;
+      _targetWorld.copy(_vec3A);
+      return true;
+    }
+    return false;
   };
 
   const onPointerDown = e => {
@@ -1055,13 +1531,22 @@ export async function initUnrealRigLab(mountEl, options = {}) {
   const onPointerMove = e => {
     updateNDC(e);
     hasPointerTarget = true;
+    const nowMs = performance.now();
     if (behaviorMode === 'track') {
+      aimAtPointer();
+    }
+    if (nowMs - lastHoverCheckMs > 48) {
+      lastHoverCheckMs = nowMs;
       _raycaster.setFromCamera(_ndc, camera);
-      if (_raycaster.ray.intersectPlane(_rayPlane, _vec3A)) {
-        _vec3A.x = THREE.MathUtils.clamp(_vec3A.x, -9.5, 9.5);
-        _vec3A.z = THREE.MathUtils.clamp(_vec3A.z, -9.5, 9.5);
-        _vec3A.y = groundHeightAt(_vec3A.x, _vec3A.z) + 0.04;
-        _targetWorld.copy(_vec3A);
+      const rigHits = _raycaster.intersectObjects(inspectableMeshes, false);
+      const activeDrones = droneHitMeshes.filter((_, idx) => drones[idx].active);
+      const droneHits = activeDrones.length ? _raycaster.intersectObjects(activeDrones, false) : [];
+      if (rigHits.length > 0) {
+        renderer.domElement.style.cursor = 'pointer';
+      } else if (droneHits.length > 0 || behaviorMode === 'track') {
+        renderer.domElement.style.cursor = 'crosshair';
+      } else {
+        renderer.domElement.style.cursor = '';
       }
     }
   };
@@ -1074,16 +1559,11 @@ export async function initUnrealRigLab(mountEl, options = {}) {
     const hits = _raycaster.intersectObjects(inspectableMeshes, false);
     if (hits.length > 0) {
       selectPartMesh(hits[0].object);
-    } else if (behaviorMode === 'track') {
-      if (_raycaster.ray.intersectPlane(_rayPlane, _vec3A)) {
-        _vec3A.x = THREE.MathUtils.clamp(_vec3A.x, -9.5, 9.5);
-        _vec3A.z = THREE.MathUtils.clamp(_vec3A.z, -9.5, 9.5);
-        _vec3A.y = groundHeightAt(_vec3A.x, _vec3A.z) + 0.04;
-        _targetWorld.copy(_vec3A);
-        audio.playClick(780, 0.05);
-      }
-    } else {
-      selectPartMesh(null);
+      return;
+    }
+    selectPartMesh(null);
+    if (aimAtPointer() && (behaviorMode === 'track' || hoveredDroneIdx >= 0)) {
+      firePulse(_targetWorld);
     }
   };
 
@@ -1102,7 +1582,7 @@ export async function initUnrealRigLab(mountEl, options = {}) {
   renderer.domElement.addEventListener('webglcontextlost', onContextLost);
   renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
-  // Resize observer keeps aspect crisp without forcing scrollbars
+  // Resize observer keeps aspect and composer dimensions crisp
   const resizeObserver = new ResizeObserver(() => {
     if (disposed) return;
     const w = Math.max(240, mountEl.clientWidth);
@@ -1110,7 +1590,8 @@ export async function initUnrealRigLab(mountEl, options = {}) {
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h, false);
-    if (reducedMotionQuery.matches) renderer.render(scene, camera);
+    composer?.setSize(w, h);
+    if (reducedMotionQuery.matches) renderFrame();
   });
   resizeObserver.observe(mountEl);
 
@@ -1123,7 +1604,6 @@ export async function initUnrealRigLab(mountEl, options = {}) {
     intersectionObserver.observe(mountEl);
   }
 
-  // GPU shader warm-up once after scene setup
   if (!isSoftwareGl) renderer.compile(scene, camera);
 
   // Animation loop with software WebGL afterDraw GPU sync pacing
@@ -1132,9 +1612,127 @@ export async function initUnrealRigLab(mountEl, options = {}) {
   let elapsed = 0;
   let scanCycle = 0;
   let lastScanCycleIndex = -1;
+  let autoFireClock = 0;
+  let apertureOpen = 0.25;
+
+  function updateDrones(dt) {
+    for (let i = 0; i < DRONE_COUNT; i++) {
+      const d = drones[i];
+      if (!d.active) {
+        d.respawnTimer -= dt;
+        if (d.respawnTimer <= 0) {
+          d.active = true;
+          d.group.visible = true;
+          d.group.scale.setScalar(0.15);
+        }
+        continue;
+      }
+
+      const ang = elapsed * d.speed + d.phase;
+      const radialMod = Math.sin(elapsed * 0.7 + i) * 0.75;
+      const x = Math.cos(ang) * (d.radius + radialMod);
+      const z = Math.sin(ang) * (d.radius - radialMod * 0.65);
+      const y = groundHeightAt(x, z) + d.baseHeight + Math.sin(elapsed * 1.45 + i * 1.3) * 0.42;
+
+      d.prevPos.copy(d.pos);
+      d.pos.set(x, y, z);
+      if (dt > 0.0001) {
+        d.vel.copy(d.pos).sub(d.prevPos).divideScalar(dt);
+      }
+
+      d.group.position.copy(d.pos);
+      const nextScale = THREE.MathUtils.damp(d.group.scale.x, 1.0, 6.5, dt);
+      d.group.scale.setScalar(nextScale);
+
+      _vec3A.copy(d.pos).add(d.vel);
+      if (d.vel.lengthSq() > 0.01) d.group.lookAt(_vec3A);
+      d.group.rotation.z += Math.sin(elapsed * 1.3 + i) * 0.24;
+      d.ring.rotation.y += dt * 2.2;
+    }
+  }
+
+  function updateProjectilesAndParticles(dt) {
+    for (const b of bolts) {
+      if (!b.active) continue;
+      b.life -= dt;
+      b.mesh.position.addScaledVector(b.vel, dt);
+
+      let hit = false;
+      for (let i = 0; i < DRONE_COUNT; i++) {
+        const d = drones[i];
+        if (!d.active) continue;
+        if (b.mesh.position.distanceToSquared(d.pos) <= 0.42) {
+          d.active = false;
+          d.respawnTimer = 1.9;
+          d.group.visible = false;
+          hitCount++;
+          spawnImpact(d.pos, 16);
+          audio.playTargetHit();
+          options.onHit?.(hitCount);
+          hit = true;
+          break;
+        }
+      }
+
+      if (!hit && b.mesh.position.y <= groundHeightAt(b.mesh.position.x, b.mesh.position.z) + 0.06) {
+        spawnImpact(b.mesh.position, 8);
+        hit = true;
+      }
+
+      if (hit || b.life <= 0) {
+        b.active = false;
+        b.mesh.visible = false;
+      }
+    }
+
+    for (let i = 0; i < SPARK_COUNT; i++) {
+      const s = sparks[i];
+      if (!s.active) {
+        _dummy.position.set(0, -50, 0);
+        _dummy.scale.setScalar(0.001);
+        _dummy.updateMatrix();
+        sparkInstanced.setMatrixAt(i, _dummy.matrix);
+        continue;
+      }
+      s.life -= dt;
+      if (s.life <= 0) {
+        s.active = false;
+        _dummy.position.set(0, -50, 0);
+        _dummy.scale.setScalar(0.001);
+        _dummy.updateMatrix();
+        sparkInstanced.setMatrixAt(i, _dummy.matrix);
+        continue;
+      }
+      s.vel.y -= 9.5 * dt;
+      s.pos.addScaledVector(s.vel, dt);
+      const t = s.life / s.maxLife;
+      _dummy.position.copy(s.pos);
+      _dummy.rotation.set(s.life * 8, s.life * 5, 0);
+      _dummy.scale.setScalar(t * 1.15);
+      _dummy.updateMatrix();
+      sparkInstanced.setMatrixAt(i, _dummy.matrix);
+    }
+    sparkInstanced.instanceMatrix.needsUpdate = true;
+
+    for (const w of shockwaves) {
+      if (!w.active) continue;
+      w.age += dt;
+      const p = w.age / 0.42;
+      if (p >= 1) {
+        w.active = false;
+        w.mesh.visible = false;
+      } else {
+        w.mesh.scale.setScalar(0.6 + p * 3.8);
+        w.mesh.lookAt(camera.position);
+        w.mat.opacity = (1 - p) * 0.85;
+      }
+    }
+  }
 
   function updateScene(dt) {
     elapsed += dt;
+    skyUniforms.uTime.value = elapsed;
+    fireCooldown = Math.max(0, fireCooldown - dt);
 
     // Smooth camera preset transition
     if (camTransition) {
@@ -1154,29 +1752,102 @@ export async function initUnrealRigLab(mountEl, options = {}) {
       part.object.position.copy(part.basePos).addScaledVector(part.dir, part.dist * currentExplode);
     }
 
+    // Recoil spring & muzzle light decay
+    recoilOffset = THREE.MathUtils.damp(recoilOffset, 0, 14, dt);
+    pitchKick = THREE.MathUtils.damp(pitchKick, 0, 12, dt);
+    barrelRecoilGroup.position.z = -recoilOffset;
+
+    if (flashTimer > 0) {
+      flashTimer -= dt;
+      muzzleLight.intensity = THREE.MathUtils.damp(muzzleLight.intensity, 0, 18, dt);
+      flashMat.opacity = Math.max(0, flashTimer / 0.11);
+      if (flashTimer <= 0) {
+        flashCone.visible = false;
+        muzzleLight.intensity = 0;
+      }
+    }
+
+    updateDrones(dt);
+
     // Turret yaw & pitch kinematics
     let desiredYaw = Math.sin(elapsed * 0.55) * 0.72;
     let desiredPitch = Math.sin(elapsed * 0.9) * 0.09 - 0.05;
+    let desiredAperture = 0.25;
 
-    if (behaviorMode === 'track') {
+    if (behaviorMode === 'intercept') {
+      desiredAperture = 0.88;
+      // Pick closest active drone
+      let targetDrone = drones[lockedDroneIndex];
+      if (!targetDrone || !targetDrone.active) {
+        let bestDist = Infinity;
+        for (let i = 0; i < DRONE_COUNT; i++) {
+          if (!drones[i].active) continue;
+          const dist = drones[i].pos.lengthSq();
+          if (dist < bestDist) {
+            bestDist = dist;
+            lockedDroneIndex = i;
+          }
+        }
+        targetDrone = drones[lockedDroneIndex];
+      }
+
+      if (targetDrone && targetDrone.active) {
+        opticsGroup.getWorldPosition(_vec3A);
+        const tof = targetDrone.pos.distanceTo(_vec3A) / BOLT_SPEED;
+        _targetWorld.copy(targetDrone.pos).addScaledVector(targetDrone.vel, tof);
+
+        desiredYaw = Math.atan2(_targetWorld.x, _targetWorld.z);
+        const horizDist = Math.max(0.6, Math.hypot(_targetWorld.x, _targetWorld.z));
+        const heightDelta = 1.38 - _targetWorld.y;
+        desiredPitch = THREE.MathUtils.clamp(Math.atan2(heightDelta, horizDist) * 0.9, -0.62, 0.42);
+
+        const posAttr = laserGeo.attributes.position;
+        posAttr.setXYZ(0, _vec3A.x, _vec3A.y, _vec3A.z);
+        posAttr.setXYZ(1, targetDrone.pos.x, targetDrone.pos.y, targetDrone.pos.z);
+        posAttr.needsUpdate = true;
+        laserLine.visible = true;
+
+        lockReticle.visible = true;
+        lockReticle.position.copy(targetDrone.pos);
+        lockReticle.lookAt(camera.position);
+        lockReticle.rotateZ(elapsed * 1.8);
+
+        const yawErr = Math.abs(Math.atan2(Math.sin(desiredYaw - yawGroup.rotation.y), Math.cos(desiredYaw - yawGroup.rotation.y)));
+        const pitchErr = Math.abs(desiredPitch - pitchGroup.rotation.x);
+        autoFireClock += dt;
+        if (autoFireClock >= 1.15 && yawErr < 0.14 && pitchErr < 0.14 && currentExplode < 0.25) {
+          autoFireClock = 0;
+          firePulse(_targetWorld);
+        }
+      } else {
+        laserLine.visible = false;
+        lockReticle.visible = false;
+      }
+    } else if (behaviorMode === 'track') {
+      desiredAperture = 0.72;
       if (!hasPointerTarget) {
-        _targetWorld.set(Math.sin(elapsed * 0.7) * 4.4, groundHeightAt(Math.sin(elapsed * 0.7) * 4.4, 3.8) + 0.04, 3.6 + Math.cos(elapsed * 0.5) * 1.6);
+        const px = Math.sin(elapsed * 0.7) * 4.4;
+        const pz = 3.6 + Math.cos(elapsed * 0.5) * 1.6;
+        _targetWorld.set(px, groundHeightAt(px, pz) + 0.05, pz);
+      } else if (hoveredDroneIdx >= 0 && drones[hoveredDroneIdx]?.active) {
+        _targetWorld.copy(drones[hoveredDroneIdx].pos);
       }
       desiredYaw = Math.atan2(_targetWorld.x, _targetWorld.z);
       const horizDist = Math.max(0.6, Math.hypot(_targetWorld.x, _targetWorld.z));
       const heightDelta = 1.38 - _targetWorld.y;
-      desiredPitch = THREE.MathUtils.clamp(Math.atan2(heightDelta, horizDist) * 0.75, -0.35, 0.42);
+      desiredPitch = THREE.MathUtils.clamp(Math.atan2(heightDelta, horizDist) * 0.85, -0.62, 0.42);
 
-      // Update laser sight from lens world origin to target point
       opticsGroup.getWorldPosition(_vec3A);
       const posAttr = laserGeo.attributes.position;
       posAttr.setXYZ(0, _vec3A.x, _vec3A.y, _vec3A.z);
       posAttr.setXYZ(1, _targetWorld.x, _targetWorld.y + 0.02, _targetWorld.z);
       posAttr.needsUpdate = true;
       laserLine.visible = true;
+
       lockReticle.visible = true;
       lockReticle.position.set(_targetWorld.x, _targetWorld.y + 0.04, _targetWorld.z);
-      lockReticle.rotation.z = elapsed * 1.4;
+      if (hoveredDroneIdx >= 0) lockReticle.lookAt(camera.position);
+      else lockReticle.rotation.set(-Math.PI / 2, 0, elapsed * 1.5);
     } else {
       laserLine.visible = false;
       lockReticle.visible = false;
@@ -1185,6 +1856,7 @@ export async function initUnrealRigLab(mountEl, options = {}) {
     if (behaviorMode === 'scan') {
       desiredYaw = elapsed * 0.95;
       desiredPitch = -0.06 + Math.sin(elapsed * 2.2) * 0.12;
+      desiredAperture = 0.52;
       scanCycle = (elapsed * 0.42) % 1;
       const cycleIndex = Math.floor(elapsed * 0.42);
       if (cycleIndex !== lastScanCycleIndex) {
@@ -1197,13 +1869,22 @@ export async function initUnrealRigLab(mountEl, options = {}) {
       terrainUniforms.uScanStrength.value = THREE.MathUtils.damp(terrainUniforms.uScanStrength.value, 0, 5, dt);
     }
 
+    // 8-blade iris actuation
+    apertureOpen = THREE.MathUtils.damp(apertureOpen, desiredAperture + (recoilOffset * 1.6), 9, dt);
+    const bladeDist = 0.115 + THREE.MathUtils.clamp(apertureOpen, 0, 1) * 0.068;
+    for (const blade of apertureBlades) {
+      blade.position.x = bladeDist;
+    }
+
     // Wrap shortest yaw angle cleanly
     const yawDiff = Math.atan2(Math.sin(desiredYaw - yawGroup.rotation.y), Math.cos(desiredYaw - yawGroup.rotation.y));
-    yawGroup.rotation.y += yawDiff * (1 - Math.exp(-6.5 * dt));
-    pitchGroup.rotation.x = THREE.MathUtils.damp(pitchGroup.rotation.x, desiredPitch, 6.5, dt);
+    yawGroup.rotation.y += yawDiff * (1 - Math.exp(-7.2 * dt));
+    pitchGroup.rotation.x = THREE.MathUtils.damp(pitchGroup.rotation.x, desiredPitch + pitchKick, 7.2, dt);
 
     // Gyro stabilizer continuous spin
-    gyroRing.rotation.z += dt * (behaviorMode === 'scan' ? 2.4 : 0.85);
+    gyroRing.rotation.z += dt * (behaviorMode === 'scan' ? 2.4 : behaviorMode === 'intercept' ? 1.55 : 0.85);
+
+    updateProjectilesAndParticles(dt);
 
     // Zero-GC instanced motes animation
     for (let i = 0; i < MOTE_COUNT; i++) {
@@ -1252,7 +1933,7 @@ export async function initUnrealRigLab(mountEl, options = {}) {
     const dt = Math.min((now - lastTimeMs) * 0.001, 0.05);
     lastTimeMs = now;
     updateScene(dt);
-    renderer.render(scene, camera);
+    renderFrame();
     if (isSoftwareGl) afterDraw(tick);
     else frameId = requestAnimationFrame(tick);
   }
@@ -1270,7 +1951,7 @@ export async function initUnrealRigLab(mountEl, options = {}) {
     if (reducedMotionQuery.matches) {
       stopLoop();
       updateScene(0);
-      renderer.render(scene, camera);
+      renderFrame();
       return;
     }
     if (!document.hidden && inView && !frameId) {
@@ -1287,20 +1968,28 @@ export async function initUnrealRigLab(mountEl, options = {}) {
 
   // Initial draw & start
   updateScene(0.016);
-  renderer.render(scene, camera);
+  renderFrame();
   syncLoop();
 
   return {
     setMode(mode) {
-      if (!['patrol', 'track', 'scan'].includes(mode)) return;
+      if (!['patrol', 'intercept', 'track', 'scan'].includes(mode)) return;
       behaviorMode = mode;
       lastScanCycleIndex = -1;
-      audio.playClick(mode === 'scan' ? 740 : 480, 0.06);
-      if (reducedMotionQuery.matches) { updateScene(0); renderer.render(scene, camera); }
+      autoFireClock = 0.65;
+      audio.playClick(mode === 'scan' ? 740 : mode === 'intercept' ? 620 : 480, 0.06);
+      if (reducedMotionQuery.matches) { updateScene(0); renderFrame(); }
+    },
+    fire() {
+      const target = (behaviorMode === 'intercept' || behaviorMode === 'track') ? _targetWorld : null;
+      return firePulse(target);
+    },
+    getHits() {
+      return hitCount;
     },
     setExplode(value) {
       targetExplode = THREE.MathUtils.clamp(Number(value) || 0, 0, 1);
-      if (reducedMotionQuery.matches) { currentExplode = targetExplode; updateScene(0); renderer.render(scene, camera); }
+      if (reducedMotionQuery.matches) { currentExplode = targetExplode; updateScene(0); renderFrame(); }
     },
     setCameraPreset(name) {
       const preset = CAMERA_PRESETS[name];
@@ -1310,7 +1999,7 @@ export async function initUnrealRigLab(mountEl, options = {}) {
         camera.position.set(...preset.pos);
         controls.target.set(...preset.target);
         controls.update();
-        renderer.render(scene, camera);
+        renderFrame();
       } else {
         camTransition = {
           pos: new THREE.Vector3(...preset.pos),
@@ -1333,7 +2022,7 @@ export async function initUnrealRigLab(mountEl, options = {}) {
       machinedMetalMat.metalness = next.metalMetalness;
       plinthMat.color.setHex(next.plinth);
       audio.playClick(600, 0.05);
-      if (reducedMotionQuery.matches) renderer.render(scene, camera);
+      if (reducedMotionQuery.matches) renderFrame();
     },
     setTheme(mode, accent = accentName) {
       isLight = mode === 'light';
@@ -1344,15 +2033,34 @@ export async function initUnrealRigLab(mountEl, options = {}) {
       hemiLight.color.setHex(isLight ? 0xcfe0ff : 0x92b4f2);
       hemiLight.groundColor.setHex(isLight ? 0x8a8172 : 0x1a1e2b);
 
+      skyUniforms.uZenith.value.setHex(isLight ? 0xb9cde2 : 0x05070d);
+      skyUniforms.uHorizon.value.setHex(isLight ? 0xe8e4da : 0x121a2b);
+      skyUniforms.uIsLight.value = isLight ? 1.0 : 0.0;
+
       const accentHex = getAccentHex();
       _accentColor.setHex(accentHex);
+      skyUniforms.uAccent.value.copy(_accentColor);
       rimLight.color.setHex(accentHex);
+      muzzleLight.color.setHex(accentHex);
       emissiveAccentMat.color.setHex(accentHex);
       emissiveAccentMat.emissive.setHex(accentHex);
+      plinthRingMat.color.setHex(accentHex);
+      plinthRingMat.emissive.setHex(accentHex);
+      droneHitMat.color.setHex(accentHex);
+      droneHitMat.emissive.setHex(accentHex);
+      plasmaBoltMat.color.setHex(accentHex);
+      sparkMat.color.setHex(accentHex);
       moteMat.color.setHex(accentHex);
       laserMat.color.setHex(accentHex);
       lockReticle.material.color.setHex(accentHex);
+      for (const w of shockwaves) w.mat.color.setHex(accentHex);
       terrainUniforms.uAccentColor.value.copy(_accentColor);
+      terrainUniforms.uIsLight.value = isLight ? 1.0 : 0.0;
+
+      if (bloomPass) {
+        bloomPass.strength = isLight ? 0.18 : 0.36;
+        bloomPass.threshold = isLight ? 1.15 : 0.92;
+      }
 
       const prevTerrainTex = terrainTex;
       terrainTex = trackTex(createTerrainContourMap(THREE, maxAniso, isLight));
@@ -1361,13 +2069,13 @@ export async function initUnrealRigLab(mountEl, options = {}) {
       prevTerrainTex?.dispose();
 
       for (let i = 0; i < ROCK_COUNT; i++) {
-        const shade = (isLight ? 0.34 : 0.045) + ((i * 11) % 7) * (isLight ? 0.018 : 0.008);
-        _tmpColor.setRGB(shade, shade * 1.01, shade * 1.04);
+        const shade = (isLight ? 0.34 : 0.011) + ((i * 11) % 7) * (isLight ? 0.018 : 0.0022);
+        _tmpColor.setRGB(shade, shade * 1.02, shade * 1.06);
         rockInstanced.setColorAt(i, _tmpColor);
       }
       if (rockInstanced.instanceColor) rockInstanced.instanceColor.needsUpdate = true;
 
-      if (reducedMotionQuery.matches) renderer.render(scene, camera);
+      if (reducedMotionQuery.matches) renderFrame();
     },
     setAudioEnabled(enabled) {
       audio.setEnabled(enabled);
@@ -1390,6 +2098,7 @@ export async function initUnrealRigLab(mountEl, options = {}) {
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       controls.dispose();
+      composer?.dispose?.();
       envRenderTarget.dispose();
       for (const item of disposables) item.dispose?.();
       renderer.dispose();

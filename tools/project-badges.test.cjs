@@ -140,8 +140,12 @@ test('interactive Three.js 3D Lab page and portfolio showcase render for static 
   assert.match(lab, /id="lab-canvas-mount"/);
   assert.match(lab, /id="lab-dock"/);
   assert.match(lab, /id="lab-explode"/);
+  assert.match(lab, /id="lab-fire-btn"/);
+  assert.match(lab, /id="lab-hits-count"/);
+  assert.match(lab, /data-rig-mode="intercept"/);
   assert.match(lab, /assets\/js\/lab-page\.js\?v=/);
   assert.match(files['index.html'], /id="portfolio-rig-mount"/);
+  assert.match(files['index.html'], /id="lab-inline-fire"/);
   assert.match(files['index.html'], /href="3d-lab\.html"/);
   assert.match(files['sitemap.xml'], /3d-lab\.html/);
 });

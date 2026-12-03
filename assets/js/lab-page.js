@@ -15,6 +15,8 @@ const explodeSlider = $('#lab-explode');
 const explodeVal = $('#lab-explode-val');
 const themeBtn = $('#lab-theme-toggle');
 const audioBtn = $('#lab-audio-toggle');
+const fireBtn = $('#lab-fire-btn');
+const hitsCountEl = $('#lab-hits-count');
 
 const showInspector = part => {
   if (!inspector || !inspectorTitle || !inspectorSpec) return;
@@ -28,7 +30,7 @@ const showInspector = part => {
 };
 
 let rig = null;
-let pendingMode = 'patrol';
+let pendingMode = 'intercept';
 let pendingExplode = 0;
 let pendingCam = null;
 let pendingFinish = 'obsidian';
@@ -53,20 +55,42 @@ dockToggle?.addEventListener('click', () => {
   setDockCollapsed(!dock?.classList.contains('is-collapsed'));
 });
 
+// Behavior mode selector helper
+const selectMode = mode => {
+  pendingMode = mode;
+  $$('[data-rig-mode]').forEach(el => el.setAttribute('aria-pressed', String(el.dataset.rigMode === mode)));
+  rig?.setMode(mode);
+};
+
+$$('[data-rig-mode]').forEach(btn => {
+  btn.addEventListener('click', () => selectMode(btn.dataset.rigMode));
+});
+
+// Fire pulse action button
+fireBtn?.addEventListener('click', () => {
+  rig?.fire();
+});
+
+// Keyboard shortcuts: H toggle dock, Space fire, 1-4 modes, R reset camera
 window.addEventListener('keydown', e => {
   if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
   if (e.key === 'h' || e.key === 'H') {
     setDockCollapsed(!dock?.classList.contains('is-collapsed'));
+  } else if (e.code === 'Space') {
+    e.preventDefault();
+    rig?.fire();
+  } else if (e.key === '1') {
+    selectMode('patrol');
+  } else if (e.key === '2') {
+    selectMode('intercept');
+  } else if (e.key === '3') {
+    selectMode('track');
+  } else if (e.key === '4') {
+    selectMode('scan');
+  } else if (e.key === 'r' || e.key === 'R') {
+    $$('[data-rig-cam]').forEach(el => el.setAttribute('aria-pressed', String(el.dataset.rigCam === 'hero')));
+    rig?.setCameraPreset('hero');
   }
-});
-
-// Behavior mode selector
-$$('[data-rig-mode]').forEach(btn => {
-  btn.addEventListener('click', () => {
-    pendingMode = btn.dataset.rigMode;
-    $$('[data-rig-mode]').forEach(el => el.setAttribute('aria-pressed', String(el === btn)));
-    rig?.setMode(pendingMode);
-  });
 });
 
 // Exploded view slider
@@ -127,14 +151,18 @@ window.addEventListener('pagehide', () => rig?.dispose());
 
 initUnrealRigLab(mount, {
   compact: false,
+  mode: pendingMode,
   theme: root.dataset.theme === 'light' ? 'light' : 'dark',
   accent: root.dataset.accent || 'vermilion',
-  onInspectPart: showInspector
+  onInspectPart: showInspector,
+  onHit: count => {
+    if (hitsCountEl) hitsCountEl.textContent = String(count);
+  }
 }).then(controller => {
   rig = controller;
   if (!rig) return;
   rig.setTheme(root.dataset.theme === 'light' ? 'light' : 'dark', root.dataset.accent || 'vermilion');
-  if (pendingMode !== 'patrol') rig.setMode(pendingMode);
+  rig.setMode(pendingMode);
   if (pendingExplode > 0) rig.setExplode(pendingExplode);
   if (pendingFinish !== 'obsidian') rig.setFinish(pendingFinish);
   if (pendingCam) rig.setCameraPreset(pendingCam);

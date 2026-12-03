@@ -1406,6 +1406,7 @@
   if (rigMount) {
     const partBanner = $('#lab-inline-part');
     const explodeBtn = $('#lab-inline-explode');
+    const inlineFireBtn = $('#lab-inline-fire');
     const modeButtons = [...document.querySelectorAll('[data-inline-mode]')];
     let rigController = null;
     let currentMode = 'patrol';
@@ -1444,6 +1445,10 @@
         modeButtons.forEach(el => el.setAttribute('aria-pressed', String(el === btn)));
         rigController?.setMode(currentMode);
       });
+    });
+
+    inlineFireBtn?.addEventListener('click', () => {
+      rigController?.fire();
     });
 
     explodeBtn?.addEventListener('click', () => {
