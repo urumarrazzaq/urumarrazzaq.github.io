@@ -302,30 +302,61 @@ function createPolygonShape(THREE, sides, radius) {
 }
 
 class ProceduralRigAudio {
-  constructor() {
+  constructor(initialEnabled = true) {
     this.ctx = null;
-    this.enabled = false;
+    this.noiseBuffer = null;
+    this.enabled = Boolean(initialEnabled);
+    this.lastDetentStep = -1;
+    this.lastDetentMs = 0;
   }
 
-  setEnabled(next) {
-    this.enabled = Boolean(next);
-    if (!this.enabled) return;
+  unlock() {
+    if (!this.enabled) return false;
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    if (!this.ctx) this.ctx = new AudioCtx();
-    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
-    this.playClick(520, 0.05);
+    if (!AudioCtx) return false;
+    if (!this.ctx) {
+      this.ctx = new AudioCtx();
+      this.noiseBuffer = this.#createNoiseBuffer(this.ctx);
+    }
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    return this.ctx.state !== 'closed';
+  }
+
+  #createNoiseBuffer(ctx) {
+    const length = Math.floor(ctx.sampleRate * 0.45);
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    return buffer;
+  }
+
+  #canPlay(requireRunning = false) {
+    if (!this.enabled || !this.ctx || this.ctx.state === 'closed') return false;
+    if (requireRunning && this.ctx.state !== 'running') return false;
+    return true;
+  }
+
+  setEnabled(next, silent = false) {
+    this.enabled = Boolean(next);
+    if (!this.enabled || silent) return;
+    if (this.unlock()) {
+      this.playClick(560, 0.05);
+    }
   }
 
   playClick(freq = 440, duration = 0.055) {
-    if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+    if (!this.#canPlay()) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(freq, now);
-    osc.frequency.exponentialRampToValueAtTime(freq * 0.62, now + duration);
-    gain.gain.setValueAtTime(0.06, now);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(40, freq * 0.62), now + duration);
+    gain.gain.setValueAtTime(0.055, now);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     osc.connect(gain);
     gain.connect(this.ctx.destination);
@@ -334,39 +365,154 @@ class ProceduralRigAudio {
   }
 
   playRadarPing() {
-    if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+    if (!this.#canPlay(true)) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(660, now);
-    osc.frequency.exponentialRampToValueAtTime(320, now + 0.32);
+    osc.frequency.setValueAtTime(680, now);
+    osc.frequency.exponentialRampToValueAtTime(320, now + 0.34);
     gain.gain.setValueAtTime(0.055, now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
     osc.connect(gain);
     gain.connect(this.ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.36);
+    osc.stop(now + 0.38);
   }
 
-  playPlasmaFire() {
-    if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+  playLaser(fromUserGesture = false) {
+    if (fromUserGesture) this.unlock();
+    if (!this.#canPlay(!fromUserGesture)) return;
+    const now = this.ctx.currentTime;
+
+    // Resonant lowpass filter sweeping down for crisp laser bite
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.Q.setValueAtTime(6.5, now);
+    filter.frequency.setValueAtTime(3600, now);
+    filter.frequency.exponentialRampToValueAtTime(340, now + 0.16);
+    filter.connect(this.ctx.destination);
+
+    // Dual detuned sawtooth/triangle laser carrier sweep
+    const carrier = this.ctx.createOscillator();
+    const subCarrier = this.ctx.createOscillator();
+    const laserGain = this.ctx.createGain();
+    carrier.type = 'sawtooth';
+    subCarrier.type = 'triangle';
+    carrier.frequency.setValueAtTime(1420, now);
+    carrier.frequency.exponentialRampToValueAtTime(155, now + 0.155);
+    subCarrier.frequency.setValueAtTime(940, now);
+    subCarrier.frequency.exponentialRampToValueAtTime(110, now + 0.155);
+
+    laserGain.gain.setValueAtTime(0.0001, now);
+    laserGain.gain.linearRampToValueAtTime(0.09, now + 0.006);
+    laserGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.17);
+
+    carrier.connect(laserGain);
+    subCarrier.connect(laserGain);
+    laserGain.connect(filter);
+    carrier.start(now);
+    subCarrier.start(now);
+    carrier.stop(now + 0.18);
+    subCarrier.stop(now + 0.18);
+
+    // Sub-kinetic barrel recoil thump
+    const thump = this.ctx.createOscillator();
+    const thumpGain = this.ctx.createGain();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(175, now);
+    thump.frequency.exponentialRampToValueAtTime(46, now + 0.09);
+    thumpGain.gain.setValueAtTime(0.095, now);
+    thumpGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.1);
+    thump.connect(thumpGain);
+    thumpGain.connect(this.ctx.destination);
+    thump.start(now);
+    thump.stop(now + 0.11);
+  }
+
+  playPlasmaFire(fromUserGesture = false) {
+    this.playLaser(fromUserGesture);
+  }
+
+  playMechanical(expanding = true) {
+    this.unlock();
+    if (!this.#canPlay()) return;
+    const now = this.ctx.currentTime;
+
+    // 1. Pneumatic hydraulic hiss via filtered white noise burst
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.setValueAtTime(2.6, now);
+      bp.frequency.setValueAtTime(expanding ? 980 : 1750, now);
+      bp.frequency.exponentialRampToValueAtTime(expanding ? 2100 : 720, now + 0.17);
+      const nGain = this.ctx.createGain();
+      nGain.gain.setValueAtTime(0.0001, now);
+      nGain.gain.linearRampToValueAtTime(0.065, now + 0.015);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+      src.connect(bp);
+      bp.connect(nGain);
+      nGain.connect(this.ctx.destination);
+      src.start(now);
+      src.stop(now + 0.19);
+    }
+
+    // 2. Electric servo actuator whine
+    const servo = this.ctx.createOscillator();
+    const servoGain = this.ctx.createGain();
+    servo.type = 'triangle';
+    servo.frequency.setValueAtTime(expanding ? 135 : 310, now);
+    servo.frequency.exponentialRampToValueAtTime(expanding ? 320 : 120, now + 0.16);
+    servoGain.gain.setValueAtTime(0.0001, now);
+    servoGain.gain.linearRampToValueAtTime(0.06, now + 0.018);
+    servoGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.175);
+    servo.connect(servoGain);
+    servoGain.connect(this.ctx.destination);
+    servo.start(now);
+    servo.stop(now + 0.185);
+
+    // 3. Crisp metallic latch / clamp detent at actuation peak
+    const latchTime = now + (expanding ? 0.075 : 0.125);
+    const latch = this.ctx.createOscillator();
+    const latchGain = this.ctx.createGain();
+    latch.type = 'square';
+    latch.frequency.setValueAtTime(expanding ? 520 : 185, latchTime);
+    latch.frequency.exponentialRampToValueAtTime(expanding ? 260 : 72, latchTime + 0.045);
+    latchGain.gain.setValueAtTime(0.045, latchTime);
+    latchGain.gain.exponentialRampToValueAtTime(0.0001, latchTime + 0.05);
+    latch.connect(latchGain);
+    latchGain.connect(this.ctx.destination);
+    latch.start(latchTime);
+    latch.stop(latchTime + 0.055);
+  }
+
+  playMechanicalTick(amount) {
+    this.unlock();
+    if (!this.#canPlay()) return;
+    const step = Math.round(amount * 12);
+    const nowMs = performance.now();
+    if (step === this.lastDetentStep || nowMs - this.lastDetentMs < 48) return;
+    this.lastDetentStep = step;
+    this.lastDetentMs = nowMs;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(880, now);
-    osc.frequency.exponentialRampToValueAtTime(140, now + 0.14);
-    gain.gain.setValueAtTime(0.07, now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+    osc.type = 'triangle';
+    const baseFreq = 220 + step * 26;
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.55, now + 0.028);
+    gain.gain.setValueAtTime(0.038, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.03);
     osc.connect(gain);
     gain.connect(this.ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.16);
+    osc.stop(now + 0.035);
   }
 
   playTargetHit() {
-    if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+    if (!this.#canPlay(true)) return;
     const now = this.ctx.currentTime;
     for (const [i, freq] of [587.33, 880].entries()) {
       const osc = this.ctx.createOscillator();
@@ -385,6 +531,7 @@ class ProceduralRigAudio {
 
   dispose() {
     this.enabled = false;
+    this.noiseBuffer = null;
     if (this.ctx) {
       this.ctx.close().catch(() => {});
       this.ctx = null;
@@ -1391,7 +1538,7 @@ export async function initUnrealRigLab(mountEl, options = {}) {
     return { mesh, mat, active: false, age: 0 };
   });
 
-  const audio = new ProceduralRigAudio();
+  const audio = new ProceduralRigAudio(options.audioEnabled !== false);
   let camTransition = null;
   let recoilOffset = 0;
   let pitchKick = 0;
@@ -1429,7 +1576,7 @@ export async function initUnrealRigLab(mountEl, options = {}) {
     wave.mat.opacity = 0.9;
   }
 
-  function firePulse(explicitTarget = null) {
+  function firePulse(explicitTarget = null, fromUserGesture = false) {
     if (currentExplode > 0.35 || fireCooldown > 0) return false;
     const slot = bolts.find(b => !b.active);
     if (!slot) return false;
@@ -1457,7 +1604,7 @@ export async function initUnrealRigLab(mountEl, options = {}) {
     muzzleLight.intensity = 5.5;
     flashCone.visible = true;
     flashMat.opacity = 0.92;
-    audio.playPlasmaFire();
+    audio.playLaser(fromUserGesture);
     return true;
   }
 
@@ -1484,6 +1631,7 @@ export async function initUnrealRigLab(mountEl, options = {}) {
       mesh.material.emissive.setHex(getAccentHex());
       mesh.material.emissiveIntensity = 0.2;
     }
+    audio.unlock();
     audio.playClick(640, 0.06);
     options.onInspectPart?.(mesh.userData.inspect);
   }
@@ -1561,9 +1709,15 @@ export async function initUnrealRigLab(mountEl, options = {}) {
       selectPartMesh(hits[0].object);
       return;
     }
+    const hadSelection = Boolean(selectedMesh);
     selectPartMesh(null);
+    if (hadSelection && behaviorMode !== 'track') return;
     if (aimAtPointer() && (behaviorMode === 'track' || hoveredDroneIdx >= 0)) {
-      firePulse(_targetWorld);
+      firePulse(_targetWorld, true);
+    } else if (behaviorMode === 'track') {
+      _raycaster.ray.at(12, _vec3A);
+      _targetWorld.copy(_vec3A);
+      firePulse(_targetWorld, true);
     }
   };
 
@@ -1972,29 +2126,46 @@ export async function initUnrealRigLab(mountEl, options = {}) {
   syncLoop();
 
   return {
-    setMode(mode) {
+    setMode(mode, silent = false) {
       if (!['patrol', 'intercept', 'track', 'scan'].includes(mode)) return;
       behaviorMode = mode;
       lastScanCycleIndex = -1;
       autoFireClock = 0.65;
-      audio.playClick(mode === 'scan' ? 740 : mode === 'intercept' ? 620 : 480, 0.06);
+      if (!silent) {
+        audio.unlock();
+        audio.playClick(mode === 'scan' ? 740 : mode === 'intercept' ? 620 : 480, 0.06);
+      }
       if (reducedMotionQuery.matches) { updateScene(0); renderFrame(); }
     },
     fire() {
+      audio.unlock();
       const target = (behaviorMode === 'intercept' || behaviorMode === 'track') ? _targetWorld : null;
-      return firePulse(target);
+      const fired = firePulse(target, true);
+      if (!fired) audio.playLaser(true);
+      return fired;
     },
     getHits() {
       return hitCount;
     },
-    setExplode(value) {
+    setExplode(value, silent = false) {
+      const prevExplode = targetExplode;
       targetExplode = THREE.MathUtils.clamp(Number(value) || 0, 0, 1);
+      if (!silent && Math.abs(targetExplode - prevExplode) > 0.001) {
+        if (Math.abs(targetExplode - prevExplode) >= 0.25) {
+          audio.playMechanical(targetExplode > prevExplode);
+        } else {
+          audio.playMechanicalTick(targetExplode);
+        }
+      }
       if (reducedMotionQuery.matches) { currentExplode = targetExplode; updateScene(0); renderFrame(); }
     },
-    setCameraPreset(name) {
+    setCameraPreset(name, silent = false) {
       const preset = CAMERA_PRESETS[name];
       if (!preset) return;
-      audio.playClick(540, 0.05);
+      if (!silent) {
+        audio.unlock();
+        audio.playClick(540, 0.05);
+      }
       if (reducedMotionQuery.matches) {
         camera.position.set(...preset.pos);
         controls.target.set(...preset.target);
@@ -2007,7 +2178,7 @@ export async function initUnrealRigLab(mountEl, options = {}) {
         };
       }
     },
-    setFinish(name) {
+    setFinish(name, silent = false) {
       const next = FINISH_PRESETS[name];
       if (!next) return;
       finishName = name;
@@ -2021,7 +2192,10 @@ export async function initUnrealRigLab(mountEl, options = {}) {
       machinedMetalMat.roughness = next.metalRoughness;
       machinedMetalMat.metalness = next.metalMetalness;
       plinthMat.color.setHex(next.plinth);
-      audio.playClick(600, 0.05);
+      if (!silent) {
+        audio.unlock();
+        audio.playClick(600, 0.05);
+      }
       if (reducedMotionQuery.matches) renderFrame();
     },
     setTheme(mode, accent = accentName) {
@@ -2077,8 +2251,8 @@ export async function initUnrealRigLab(mountEl, options = {}) {
 
       if (reducedMotionQuery.matches) renderFrame();
     },
-    setAudioEnabled(enabled) {
-      audio.setEnabled(enabled);
+    setAudioEnabled(enabled, silent = false) {
+      audio.setEnabled(enabled, silent);
     },
     clearSelection() {
       selectPartMesh(null);

@@ -34,7 +34,7 @@ let pendingMode = 'intercept';
 let pendingExplode = 0;
 let pendingCam = null;
 let pendingFinish = 'obsidian';
-let audioOn = false;
+let audioOn = true;
 
 inspectorClose?.addEventListener('click', () => {
   rig?.clearSelection();
@@ -152,8 +152,9 @@ window.addEventListener('pagehide', () => rig?.dispose());
 initUnrealRigLab(mount, {
   compact: false,
   mode: pendingMode,
+  audioEnabled: audioOn,
   theme: root.dataset.theme === 'light' ? 'light' : 'dark',
-  accent: root.dataset.accent || 'vermilion',
+  accent: document.documentElement.dataset.accent || 'vermilion',
   onInspectPart: showInspector,
   onHit: count => {
     if (hitsCountEl) hitsCountEl.textContent = String(count);
@@ -162,9 +163,9 @@ initUnrealRigLab(mount, {
   rig = controller;
   if (!rig) return;
   rig.setTheme(root.dataset.theme === 'light' ? 'light' : 'dark', root.dataset.accent || 'vermilion');
-  rig.setMode(pendingMode);
-  if (pendingExplode > 0) rig.setExplode(pendingExplode);
-  if (pendingFinish !== 'obsidian') rig.setFinish(pendingFinish);
-  if (pendingCam) rig.setCameraPreset(pendingCam);
-  if (audioOn) rig.setAudioEnabled(true);
+  rig.setMode(pendingMode, true);
+  if (pendingExplode > 0) rig.setExplode(pendingExplode, true);
+  if (pendingFinish !== 'obsidian') rig.setFinish(pendingFinish, true);
+  if (pendingCam) rig.setCameraPreset(pendingCam, true);
+  rig.setAudioEnabled(audioOn, true);
 });

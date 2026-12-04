@@ -1407,10 +1407,12 @@
     const partBanner = $('#lab-inline-part');
     const explodeBtn = $('#lab-inline-explode');
     const inlineFireBtn = $('#lab-inline-fire');
+    const inlineSfxBtn = $('#lab-inline-sfx');
     const modeButtons = [...document.querySelectorAll('[data-inline-mode]')];
     let rigController = null;
     let currentMode = 'patrol';
     let exploded = false;
+    let sfxEnabled = true;
 
     const bootInlineRig = async () => {
       try {
@@ -1421,6 +1423,7 @@
           compact: true,
           mode: currentMode,
           explode: exploded ? 0.78 : 0,
+          audioEnabled: sfxEnabled,
           theme: document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
           accent: document.documentElement.dataset.accent || 'vermilion',
           onInspectPart: part => {
@@ -1455,6 +1458,13 @@
       exploded = !exploded;
       explodeBtn.setAttribute('aria-pressed', String(exploded));
       rigController?.setExplode(exploded ? 0.78 : 0);
+    });
+
+    inlineSfxBtn?.addEventListener('click', () => {
+      sfxEnabled = !sfxEnabled;
+      inlineSfxBtn.setAttribute('aria-pressed', String(sfxEnabled));
+      inlineSfxBtn.textContent = sfxEnabled ? 'SFX: On' : 'SFX: Off';
+      rigController?.setAudioEnabled(sfxEnabled);
     });
 
     window.addEventListener('portfolio-theme-change', () => {
