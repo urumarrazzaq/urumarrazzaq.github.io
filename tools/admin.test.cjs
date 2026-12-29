@@ -104,6 +104,7 @@ test('content schema rejects executable paths, duplicate IDs, and unsupported fi
 
 test('both layouts are generated and hidden sections disappear from each',async()=>{
  const content=JSON.parse(await fs.readFile(path.join(projectRoot,'assets/data/content.json'),'utf8'));
+ content.site.sections.hire=true;
  const initial=renderFiles(validateContent(content));
  assert.match(initial['index.html'],/<section id="hire"/);
  assert.match(initial['index.html'],/<section id="fab"/);

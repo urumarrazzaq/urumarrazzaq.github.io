@@ -59,6 +59,8 @@ test('generated index.html includes featured/new project badges, light/dark them
   assert.match(index, /assets\/vendor\/gsap\/ScrollTrigger\.min\.js/);
   assert.ok(index.indexOf('gsap.min.js') < index.indexOf('ScrollTrigger.min.js'));
   assert.ok(index.indexOf('ScrollTrigger.min.js') < index.indexOf('assets/js/portfolio.js'));
+  assert.match(index, /class="hero-ambient-glow"/);
+  assert.match(index, /class="hero-glow-orb hero-glow-orb--primary"/);
 
   const bgIdx = index.indexOf('class="hero-media-bg"');
   const splitIdx = index.indexOf('class="hero-split"');
@@ -143,6 +145,12 @@ test('interactive Three.js 3D Lab page and portfolio showcase render for static 
   assert.match(lab, /id="lab-fire-btn"/);
   assert.match(lab, /id="lab-hits-count"/);
   assert.match(lab, /id="lab-audio-toggle"[^>]*>SFX: On<\/button>/);
+  assert.match(lab, /id="lab-lighting-toggle"/);
+  assert.match(lab, /id="lab-lighting-panel"/);
+  assert.match(lab, /id="lab-sun-intensity"/);
+  assert.match(lab, /id="lab-color-temp"/);
+  assert.match(lab, /id="lab-bloom-exposure"/);
+  assert.match(lab, /id="lab-lighting-reset"/);
   assert.match(lab, /data-rig-mode="intercept"/);
   assert.match(lab, /assets\/js\/lab-page\.js\?v=/);
   assert.match(files['index.html'], /id="portfolio-rig-mount"/);

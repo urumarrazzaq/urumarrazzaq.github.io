@@ -93,7 +93,7 @@ async function listen(server){await new Promise(resolve=>server.listen(0,'127.0.
   await filePreview.close();
   // Exercise dashboard forms against an isolated copy, never the owner's credentials.
   fixture=await fs.mkdtemp(path.join(root,'artifacts/browser-admin-'));content.projects=content.projects.slice(0,2);content.fabListings=Array.from({length:5},(_,i)=>({...content.fabListings[0],title:`Fab asset ${i+1}`}));
-  const files=['admin/index.html','admin/admin.css','admin/admin.js','assets/css/portfolio.css','assets/js/portfolio.js',content.profile.image,content.profile.resume,...(content.fabListings||[]).map(p=>p.image).filter(Boolean),...content.projects.map(p=>p.image)];
+  const files=['admin/index.html','admin/admin.css','admin/admin.js','assets/vendor/recharts/overview-chart.js','assets/css/portfolio.css','assets/js/portfolio.js',content.profile.image,content.profile.resume,...(content.fabListings||[]).map(p=>p.image).filter(Boolean),...content.projects.map(p=>p.image)];
   for(const file of files){await fs.mkdir(path.dirname(path.join(fixture,file)),{recursive:true});await fs.copyFile(path.join(root,file),path.join(fixture,file));}
   await fs.mkdir(path.join(fixture,'assets/data'),{recursive:true});await fs.writeFile(path.join(fixture,'assets/data/content.json'),JSON.stringify(content,null,2)+'\n');await fs.writeFile(path.join(fixture,'index.html'),render(content));
   fixtureServer=createPortfolioServer({root:fixture});const adminBase=await listen(fixtureServer);

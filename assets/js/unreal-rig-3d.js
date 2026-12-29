@@ -60,6 +60,40 @@ const ACCENT_HEX = {
   violet: { dark: 0x8b5cf6, light: 0x6d28d9 }
 };
 
+const LIGHTING_DEFAULTS = {
+  sunIntensity: 2.4,
+  colorTemp: 5600,
+  bloomExposure: 1.0
+};
+
+const LIGHTING_PRESETS = {
+  studio: { sunIntensity: 2.4, colorTemp: 5600, bloomExposure: 1.0 },
+  golden: { sunIntensity: 3.1, colorTemp: 3100, bloomExposure: 1.25 },
+  arctic: { sunIntensity: 2.0, colorTemp: 8800, bloomExposure: 0.9 },
+  overdrive: { sunIntensity: 3.8, colorTemp: 5200, bloomExposure: 1.65 }
+};
+
+function kelvinToRgb(kelvin) {
+  const temp = Math.min(12000, Math.max(1800, Number(kelvin) || 5600)) / 100;
+  let r;
+  let g;
+  let b;
+  if (temp <= 66) {
+    r = 255;
+    g = 99.4708025861 * Math.log(temp) - 161.1195681661;
+    b = temp <= 19 ? 0 : 138.5177312231 * Math.log(temp - 10) - 305.0447927307;
+  } else {
+    r = 329.698727446 * Math.pow(temp - 60, -0.1332047592);
+    g = 288.1221695283 * Math.pow(temp - 60, -0.0755148492);
+    b = 255;
+  }
+  return [
+    Math.min(1, Math.max(0, r / 255)),
+    Math.min(1, Math.max(0, g / 255)),
+    Math.min(1, Math.max(0, b / 255))
+  ];
+}
+
 const FINISH_PRESETS = {
   obsidian: {
     chassis: 0x1a1e29,
@@ -564,6 +598,7 @@ export async function initUnrealRigLab(mountEl, options = {}) {
   const _ndc = new THREE.Vector2();
   const _raycaster = new THREE.Raycaster();
   const _accentColor = new THREE.Color(0xff5724);
+  const _sunColor = new THREE.Color(0xfff1dc);
   const _tmpColor = new THREE.Color();
 
   const compact = Boolean(options.compact);
@@ -571,6 +606,11 @@ export async function initUnrealRigLab(mountEl, options = {}) {
   let isLight = (options.theme || document.documentElement.dataset.theme) === 'light';
   let accentName = options.accent || document.documentElement.dataset.accent || 'vermilion';
   let finishName = options.finish || 'obsidian';
+  const lightingState = {
+    sunIntensity: THREE.MathUtils.clamp(Number(options.sunIntensity ?? LIGHTING_DEFAULTS.sunIntensity), 0.2, 4.5),
+    colorTemp: THREE.MathUtils.clamp(Number(options.colorTemp ?? LIGHTING_DEFAULTS.colorTemp), 2400, 10000),
+    bloomExposure: THREE.MathUtils.clamp(Number(options.bloomExposure ?? LIGHTING_DEFAULTS.bloomExposure), 0.4, 2.0)
+  };
   let behaviorMode = ['patrol', 'intercept', 'track', 'scan'].includes(options.mode)
     ? options.mode
     : (compact ? 'patrol' : 'intercept');
@@ -2120,7 +2160,52 @@ export async function initUnrealRigLab(mountEl, options = {}) {
   document.addEventListener('visibilitychange', onVisibility);
   reducedMotionQuery.addEventListener('change', syncLoop);
 
+  const applyLighting = () => {
+    const sunNorm = lightingState.sunIntensity / LIGHTING_DEFAULTS.sunIntensity;
+    const [sr, sg, sb] = kelvinToRgb(lightingState.colorTemp);
+    _sunColor.setRGB(sr, sg, sb, THREE.SRGBColorSpace);
+
+    keyLight.color.copy(_sunColor);
+    keyLight.intensity = isLight
+      ? Math.min(lightingState.sunIntensity, 1.8 + Math.max(0, lightingState.sunIntensity - 1.8) * 0.55)
+      : lightingState.sunIntensity;
+
+    _tmpColor.setHex(isLight ? 0xcfe0ff : 0x92b4f2).lerp(_sunColor, 0.28);
+    hemiLight.color.copy(_tmpColor);
+    hemiLight.intensity = isLight ? (0.42 + sunNorm * 0.34) : (0.48 + sunNorm * 0.47);
+
+    if (softboxLight) {
+      _tmpColor.setHex(0xffffff).lerp(_sunColor, 0.22);
+      softboxLight.color.copy(_tmpColor);
+      softboxLight.intensity = 0.9 + sunNorm * 1.5;
+    }
+
+    _tmpColor.setHex(isLight ? 0xe8e4da : 0x121a2b).lerp(_sunColor, isLight ? 0.14 : 0.08);
+    skyUniforms.uHorizon.value.copy(_tmpColor);
+    _tmpColor.setHex(isLight ? 0xb9cde2 : 0x05070d).lerp(_sunColor, isLight ? 0.08 : 0.04);
+    skyUniforms.uZenith.value.copy(_tmpColor);
+
+    renderer.toneMappingExposure = isLight
+      ? 0.98 * (0.68 + 0.32 * lightingState.bloomExposure)
+      : 1.08 * (0.58 + 0.42 * lightingState.bloomExposure);
+
+    if (bloomPass) {
+      const baseStrength = isLight ? 0.18 : 0.36;
+      const baseThreshold = isLight ? 1.15 : 0.92;
+      bloomPass.strength = baseStrength * Math.pow(lightingState.bloomExposure, 1.35);
+      bloomPass.threshold = THREE.MathUtils.clamp(
+        baseThreshold - (lightingState.bloomExposure - 1.0) * 0.22,
+        0.45,
+        1.45
+      );
+    }
+
+    plinthRingMat.emissiveIntensity = 1.5 * (0.65 + 0.35 * lightingState.bloomExposure);
+    moteMat.opacity = THREE.MathUtils.clamp(0.45 + lightingState.bloomExposure * 0.27, 0.35, 1.0);
+  };
+
   // Initial draw & start
+  applyLighting();
   updateScene(0.016);
   renderFrame();
   syncLoop();
@@ -2204,11 +2289,8 @@ export async function initUnrealRigLab(mountEl, options = {}) {
       const sky = getSkyColor();
       scene.background.setHex(sky);
       scene.fog.color.setHex(sky);
-      hemiLight.color.setHex(isLight ? 0xcfe0ff : 0x92b4f2);
       hemiLight.groundColor.setHex(isLight ? 0x8a8172 : 0x1a1e2b);
 
-      skyUniforms.uZenith.value.setHex(isLight ? 0xb9cde2 : 0x05070d);
-      skyUniforms.uHorizon.value.setHex(isLight ? 0xe8e4da : 0x121a2b);
       skyUniforms.uIsLight.value = isLight ? 1.0 : 0.0;
 
       const accentHex = getAccentHex();
@@ -2231,10 +2313,7 @@ export async function initUnrealRigLab(mountEl, options = {}) {
       terrainUniforms.uAccentColor.value.copy(_accentColor);
       terrainUniforms.uIsLight.value = isLight ? 1.0 : 0.0;
 
-      if (bloomPass) {
-        bloomPass.strength = isLight ? 0.18 : 0.36;
-        bloomPass.threshold = isLight ? 1.15 : 0.92;
-      }
+      applyLighting();
 
       const prevTerrainTex = terrainTex;
       terrainTex = trackTex(createTerrainContourMap(THREE, maxAniso, isLight));
@@ -2250,6 +2329,41 @@ export async function initUnrealRigLab(mountEl, options = {}) {
       if (rockInstanced.instanceColor) rockInstanced.instanceColor.needsUpdate = true;
 
       if (reducedMotionQuery.matches) renderFrame();
+    },
+    setLighting(next = {}, silent = true) {
+      if (typeof next === 'string' && LIGHTING_PRESETS[next]) {
+        Object.assign(lightingState, LIGHTING_PRESETS[next]);
+      } else if (next && typeof next === 'object') {
+        if (next.sunIntensity !== undefined) {
+          lightingState.sunIntensity = THREE.MathUtils.clamp(Number(next.sunIntensity) || LIGHTING_DEFAULTS.sunIntensity, 0.2, 4.5);
+        }
+        if (next.colorTemp !== undefined) {
+          lightingState.colorTemp = THREE.MathUtils.clamp(Number(next.colorTemp) || LIGHTING_DEFAULTS.colorTemp, 2400, 10000);
+        }
+        if (next.bloomExposure !== undefined) {
+          lightingState.bloomExposure = THREE.MathUtils.clamp(Number(next.bloomExposure) || LIGHTING_DEFAULTS.bloomExposure, 0.4, 2.0);
+        }
+      }
+      applyLighting();
+      if (!silent) {
+        audio.unlock();
+        audio.playClick(620, 0.045);
+      }
+      if (reducedMotionQuery.matches) renderFrame();
+      return { ...lightingState };
+    },
+    resetLighting(silent = false) {
+      Object.assign(lightingState, LIGHTING_DEFAULTS);
+      applyLighting();
+      if (!silent) {
+        audio.unlock();
+        audio.playClick(520, 0.05);
+      }
+      if (reducedMotionQuery.matches) renderFrame();
+      return { ...lightingState };
+    },
+    getLighting() {
+      return { ...lightingState };
     },
     setAudioEnabled(enabled, silent = false) {
       audio.setEnabled(enabled, silent);

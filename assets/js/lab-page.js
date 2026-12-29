@@ -17,6 +17,22 @@ const themeBtn = $('#lab-theme-toggle');
 const audioBtn = $('#lab-audio-toggle');
 const fireBtn = $('#lab-fire-btn');
 const hitsCountEl = $('#lab-hits-count');
+const lightingToggle = $('#lab-lighting-toggle');
+const lightingPanel = $('#lab-lighting-panel');
+const sunSlider = $('#lab-sun-intensity');
+const sunVal = $('#lab-sun-val');
+const tempSlider = $('#lab-color-temp');
+const tempVal = $('#lab-temp-val');
+const bloomSlider = $('#lab-bloom-exposure');
+const bloomVal = $('#lab-bloom-val');
+const lightingResetBtn = $('#lab-lighting-reset');
+
+const LIGHTING_PRESETS = {
+  studio: { sunIntensity: 2.4, colorTemp: 5600, bloomExposure: 1.0 },
+  golden: { sunIntensity: 3.1, colorTemp: 3100, bloomExposure: 1.25 },
+  arctic: { sunIntensity: 2.0, colorTemp: 8800, bloomExposure: 0.9 },
+  overdrive: { sunIntensity: 3.8, colorTemp: 5200, bloomExposure: 1.65 }
+};
 
 const showInspector = part => {
   if (!inspector || !inspectorTitle || !inspectorSpec) return;
@@ -35,6 +51,74 @@ let pendingExplode = 0;
 let pendingCam = null;
 let pendingFinish = 'obsidian';
 let audioOn = true;
+let pendingLighting = { ...LIGHTING_PRESETS.studio };
+
+const syncLightingUi = (state, activePreset = null) => {
+  if (sunSlider) sunSlider.value = String(state.sunIntensity);
+  if (sunVal) sunVal.textContent = Number(state.sunIntensity).toFixed(1);
+  if (tempSlider) tempSlider.value = String(state.colorTemp);
+  if (tempVal) tempVal.textContent = `${Math.round(state.colorTemp)}K`;
+  if (bloomSlider) bloomSlider.value = String(state.bloomExposure);
+  if (bloomVal) bloomVal.textContent = `${Number(state.bloomExposure).toFixed(2)}\u00d7`;
+
+  const matchedPreset = activePreset || Object.entries(LIGHTING_PRESETS).find(([, cfg]) => (
+    Math.abs(cfg.sunIntensity - state.sunIntensity) < 0.01 &&
+    Math.abs(cfg.colorTemp - state.colorTemp) < 1 &&
+    Math.abs(cfg.bloomExposure - state.bloomExposure) < 0.01
+  ))?.[0] || '';
+
+  $$('[data-lighting-preset]').forEach(btn => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.lightingPreset === matchedPreset));
+  });
+};
+
+const setLightingPanelOpen = open => {
+  if (!lightingPanel || !lightingToggle) return;
+  lightingPanel.hidden = !open;
+  lightingToggle.setAttribute('aria-expanded', String(open));
+};
+
+setLightingPanelOpen(window.innerWidth > 760);
+syncLightingUi(pendingLighting, 'studio');
+
+lightingToggle?.addEventListener('click', () => {
+  const isOpen = lightingToggle.getAttribute('aria-expanded') === 'true';
+  setLightingPanelOpen(!isOpen);
+});
+
+$$('[data-lighting-preset]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const key = btn.dataset.lightingPreset;
+    if (!LIGHTING_PRESETS[key]) return;
+    pendingLighting = { ...LIGHTING_PRESETS[key] };
+    syncLightingUi(pendingLighting, key);
+    rig?.setLighting(pendingLighting, false);
+  });
+});
+
+sunSlider?.addEventListener('input', () => {
+  pendingLighting.sunIntensity = Number(sunSlider.value) || 2.4;
+  syncLightingUi(pendingLighting);
+  rig?.setLighting({ sunIntensity: pendingLighting.sunIntensity }, true);
+});
+
+tempSlider?.addEventListener('input', () => {
+  pendingLighting.colorTemp = Number(tempSlider.value) || 5600;
+  syncLightingUi(pendingLighting);
+  rig?.setLighting({ colorTemp: pendingLighting.colorTemp }, true);
+});
+
+bloomSlider?.addEventListener('input', () => {
+  pendingLighting.bloomExposure = Number(bloomSlider.value) || 1.0;
+  syncLightingUi(pendingLighting);
+  rig?.setLighting({ bloomExposure: pendingLighting.bloomExposure }, true);
+});
+
+lightingResetBtn?.addEventListener('click', () => {
+  pendingLighting = { ...LIGHTING_PRESETS.studio };
+  syncLightingUi(pendingLighting, 'studio');
+  rig?.resetLighting(false);
+});
 
 inspectorClose?.addEventListener('click', () => {
   rig?.clearSelection();
@@ -153,6 +237,9 @@ initUnrealRigLab(mount, {
   compact: false,
   mode: pendingMode,
   audioEnabled: audioOn,
+  sunIntensity: pendingLighting.sunIntensity,
+  colorTemp: pendingLighting.colorTemp,
+  bloomExposure: pendingLighting.bloomExposure,
   theme: root.dataset.theme === 'light' ? 'light' : 'dark',
   accent: document.documentElement.dataset.accent || 'vermilion',
   onInspectPart: showInspector,
@@ -167,5 +254,6 @@ initUnrealRigLab(mount, {
   if (pendingExplode > 0) rig.setExplode(pendingExplode, true);
   if (pendingFinish !== 'obsidian') rig.setFinish(pendingFinish, true);
   if (pendingCam) rig.setCameraPreset(pendingCam, true);
+  rig.setLighting(pendingLighting, true);
   rig.setAudioEnabled(audioOn, true);
 });
